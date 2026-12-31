@@ -299,6 +299,10 @@ export default async function handler(req, res) {
     if (intencion && pendiente && (!intencion.persona || normalizar(intencion.persona) === normalizar(previa.persona))) {
       for (const c of ["persona", "importe", "bote"]) if (intencion[c] === null || intencion[c] === undefined) intencion[c] = previa[c] ?? null;
     }
+    // Un «sí» o un «no» a secas no elige entre dos opciones: no se deja que el modelo lo decida.
+    const dudoso = / o los debe\?$/.test((pendiente && pendiente.pregunta) || "") || / o sí a que los debe\?$/.test((pendiente && pendiente.pregunta) || "");
+    if (intencion && pendiente && /^(si+|sip|vale|ok|okey|dale|venga|claro|eso|eso es)[\s.,!]*$/.test(normalizar(texto))) intencion.accion = "confirmar";
+    if (intencion && dudoso && /^no+[\s.,!]*$/.test(normalizar(texto))) intencion.accion = "cancelar";
     const importeDicho = intencion ? Number(intencion.importe) : NaN;
     // Con un nombre y una cifra pero sin decir qué ha pasado, no se apunta nada: se pregunta.
     if (
@@ -331,7 +335,6 @@ export default async function handler(req, res) {
         await enviar(chatId, r.ok ? dd.mensaje : `No lo he eliminado: ${dd.error || r.status}`);
         return respuesta(res, 200, { ok: true });
       }
-      const dudoso = / o los debe\?$/.test(pendiente.pregunta || "");
       await preguntar(chatId, mensaje, dudoso ? "¿Sí a que ha pagado, o sí a que los debe?" : pendiente.pregunta, previa);
       return respuesta(res, 200, { ok: true });
     }
@@ -365,7 +368,7 @@ export default async function handler(req, res) {
       const d = await leerEstado();
       const quien = (intencion.persona || (mensaje.from && mensaje.from.first_name) || "").toString();
       const texto = respuestaDebe(d, quien, (mensaje.from && mensaje.from.first_name) || "");
-      await enviar(chatId, pendiente && previa.importe ? `Vale, no apunto ningún pago. ${texto}` : texto);
+      await enviar(chatId, dudoso ? `Vale, no apunto ningún pago. ${texto}` : texto);
       return respuesta(res, 200, { ok: true });
     }
 
