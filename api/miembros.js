@@ -19,17 +19,20 @@ export default async function handler(req, res) {
   const bote = (cuerpo.bote || "").toString().trim();
   const quien = (cuerpo.persona || "").toString().trim();
   const lista = Array.isArray(cuerpo.miembros) ? cuerpo.miembros : null;
+  const accion = (cuerpo.accion || "").toString().trim().toLowerCase();
+  const uno = (cuerpo.nombre || cuerpo.agregado || "").toString().trim();
 
   if (!bote) return respuesta(res, 400, { ok: false, error: "Dime de qué bote es la lista." });
   if (!quien) return respuesta(res, 400, { ok: false, error: "Escribe tu nombre para saber quién lo cambia." });
-  if (!lista) return respuesta(res, 400, { ok: false, error: "Falta la lista de quién entra." });
+  if (!lista && !(uno && (accion === "anadir" || accion === "quitar"))) {
+    return respuesta(res, 400, { ok: false, error: "Falta a quién añadir o quitar, o la lista entera." });
+  }
 
   const configF = await leerFichero("config.json");
   const canonicos = configF ? JSON.parse(configF.texto).miembros || [] : [];
-  const miembros = [...new Set(
-    lista.map((m) => m.toString().trim()).filter(Boolean).map((m) => resolverPersona(canonicos, m) || m)
+  let miembros = [...new Set(
+    (lista || []).map((m) => m.toString().trim()).filter(Boolean).map((m) => resolverPersona(canonicos, m) || m)
   )];
-  if (!miembros.length) return respuesta(res, 400, { ok: false, error: "El bote no puede quedarse sin gente." });
 
   try {
     const fichaF = await leerFichero(`botes/${bote}.json`);
@@ -38,7 +41,12 @@ export default async function handler(req, res) {
     if (ficha.cerrado) return respuesta(res, 409, { ok: false, error: "Ese bote está cerrado; no se toca." });
 
     const antes = (ficha.miembros || []).map((m) => m.toString().trim());
+    if (uno) {
+      const canonico = resolverPersona(canonicos.concat(antes), uno) || uno;
+      miembros = accion === "quitar" ? antes.filter((m) => m !== canonico) : [...new Set([...antes, canonico])];
+    }
     ficha.miembros = miembros;
+    ficha.historial = [...(ficha.historial || []), { fecha: new Date().toISOString().slice(0, 10), quien, que: uno ? accion : "lista", detalle: uno || "" }];
 
     await escribirFichero(
       `botes/${bote}.json`,
