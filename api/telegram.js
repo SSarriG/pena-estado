@@ -228,19 +228,12 @@ export default async function handler(req, res) {
 
   const update = req.body || {};
   const mensaje = update.message || update.edited_message;
-  if (!mensaje) return responder(res, 200, { ok: true });
+  if (!mensaje) return respuesta(res, 200, { ok: true });
 
   const chatId = String((mensaje.chat && mensaje.chat.id) || "");
 
-  // Primer arranque: si todavía no hay chat configurado, solo devuelvo el id para poder fijarlo.
-  if ((await chatsPermitidos()).length === 0) {
-    await enviarA(chatId, `Chat id: <code>${chatId}</code>. Todavía no está configurado: pásaselo a Sergio.`);
-    return responder(res, 200, { ok: true });
-  }
-  if (!(await chatPermitido(chatId))) return responder(res, 200, { ok: true });
-
   // Modo simulado (para probar sin mandar nada al grupo): las respuestas se devuelven en la respuesta HTTP.
-  const simulado = Boolean(cuerpo.simulado);
+  const simulado = Boolean(update.simulado);
   const salida = [];
   const enviarA = async (destino, texto, opciones) => {
     if (simulado) {
@@ -250,6 +243,13 @@ export default async function handler(req, res) {
     return enviar(destino, texto, opciones);
   };
   const responder = (r, codigo, datos) => respuesta(r, codigo, simulado ? { ...datos, simulado: true, respuestas: salida } : datos);
+
+  // Primer arranque: si todavía no hay chat configurado, solo devuelvo el id para poder fijarlo.
+  if ((await chatsPermitidos()).length === 0) {
+    await enviarA(chatId, `Chat id: <code>${chatId}</code>. Todavía no está configurado: pásaselo a Sergio.`);
+    return responder(res, 200, { ok: true });
+  }
+  if (!(await chatPermitido(chatId))) return responder(res, 200, { ok: true });
 
   try {
     if (mensaje.photo) {
