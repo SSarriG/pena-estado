@@ -62,6 +62,37 @@ function resumenCuota(d) {
   return lineas.join("\n");
 }
 
+function quienEs(d, nombre) {
+  if (!nombre) return null;
+  const n = nombre.toString().trim().toLowerCase();
+  const lista = d.miembros || [];
+  const exacto = lista.find((m) => (m.nombre || "").toLowerCase() === n);
+  if (exacto) return exacto;
+  const porNombre = lista.filter((m) => (m.nombre || "").toLowerCase().split(" ")[0] === n.split(" ")[0]);
+  return porNombre.length === 1 ? porNombre[0] : null;
+}
+
+function respuestaDebe(d, nombre) {
+  const m = quienEs(d, nombre);
+  if (!m) return "No sé quién eres. Dime «cuánto debo, soy ...» con tu nombre.";
+  const mes = d.mes || {};
+  if (!m.debe || m.debe <= 0) return `No debes nada de ${mes.etiqueta || "la cuota"}.`;
+  return `Debes <b>${eur(m.debe)}</b> de ${mes.etiqueta || "la cuota"} (tu parte es ${eur(m.cuota)}).\n\n${BASE}/cuota`;
+}
+
+function respuestaFaltan(d) {
+  const mes = d.mes || {};
+  const faltan = (d.miembros || []).filter((m) => m.debe > 0);
+  if (!faltan.length) return `No falta nadie en ${mes.etiqueta || "la cuota"}.`;
+  return `Faltan ${faltan.length} en ${mes.etiqueta || "la cuota"}:\n` +
+    faltan.map((m) => `· ${m.nombre} ${eur(m.debe)}`).join("\n") + `\n\n${BASE}/cuota`;
+}
+
+function respuestaSaldo(d) {
+  const banco = d.banco ? ` En el banco: ${eur(d.banco.saldo)}.` : "";
+  return `Según el libro hay <b>${eur(d.saldo)}</b>.${banco}\n\n${BASE}/`;
+}
+
 function resumenBote(d, buscado) {
   const objetivo = (buscado || "").toString().trim().toLowerCase();
   const b = (d.botes || []).find(
@@ -80,15 +111,19 @@ function resumenBote(d, buscado) {
   return lineas.join("\n");
 }
 
-async function apuntarAviso(chatId, persona, bote) {
+async function apuntarAviso(chatId, persona, bote, importe) {
+  const nota = importe ? `dice haber pagado ${Number(importe).toFixed(2).replace(".", ",")} EUR` : "";
   const r = await fetch(`${BASE}/api/marca`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ persona, ambito: bote || "cuota" }),
+    body: JSON.stringify({ persona, ambito: bote || "cuota", nota }),
   });
   const d = await r.json().catch(() => ({}));
   const enlace = bote ? `\n\nCómo va: ${BASE}/bote/${bote}` : `\n\nCómo va la cuota: ${BASE}/cuota`;
-  if (r.ok) return `Apuntado como aviso, sin confirmar. ${d.mensaje || ""}${enlace}`;
+  if (r.ok) {
+    const cuanto = importe ? `Has dicho ${Number(importe).toFixed(2).replace(".", ",")} EUR. ` : "";
+    return `Apuntado como aviso, sin confirmar. ${cuanto}${d.mensaje || ""}${enlace}`;
+  }
   return `No lo he podido apuntar: ${d.error || r.status}`;
 }
 
@@ -234,6 +269,66 @@ export default async function handler(req, res) {
       return respuesta(res, 200, { ok: true });
     }
 
+    if (intencion.accion === "nada") {
+      return respuesta(res, 200, { ok: true });
+    }
+
+    if (intencion.accion === "saldo") {
+      const d = await leerEstado();
+      await enviar(chatId, respuestaSaldo(d));
+      return respuesta(res, 200, { ok: true });
+    }
+
+    if (intencion.accion === "cuanto_debo") {
+      const d = await leerEstado();
+      const quien = (intencion.persona || (mensaje.from && mensaje.from.first_name) || "").toString();
+      await enviar(chatId, respuestaDebe(d, quien));
+      return respuesta(res, 200, { ok: true });
+    }
+
+    if (intencion.accion === "quien_falta") {
+      const d = await leerEstado();
+      await enviar(chatId, respuestaFaltan(d));
+      return respuesta(res, 200, { ok: true });
+    }
+
+    if (intencion.accion === "quitar_persona") {
+      const d = await leerEstado();
+      const persona = (intencion.persona || "").toString().trim();
+      const bote = (intencion.bote || "").toString().trim().toLowerCase().replace(/\s+/g, "-");
+      if (!persona) {
+        await enviar(chatId, "¿A quién quito? Dime el nombre y de qué bote.");
+        return respuesta(res, 200, { ok: true });
+      }
+      const abiertos = (d.botes || []).filter((b) => !b.cerrado);
+      const elegido = bote
+        ? abiertos.find((b) => (b.id || "").toLowerCase() === bote || (b.nombre || "").toLowerCase().includes(bote.replace(/-/g, " ")))
+        : null;
+      if (!elegido) {
+        if (abiertos.length === 1) {
+          // solo hay uno: no hace falta preguntar
+        } else if (!abiertos.length) {
+          await enviar(chatId, "Ahora mismo no hay ningún bote abierto.");
+          return respuesta(res, 200, { ok: true });
+        } else {
+          await enviar(
+            chatId,
+            `¿De qué bote quito a ${persona}? ${abiertos.map((b) => b.nombre).join(", ")}.`
+          );
+          return respuesta(res, 200, { ok: true });
+        }
+      }
+      const destino = elegido || abiertos[0];
+      const r = await fetch(`${BASE}/api/miembros`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bote: destino.id, nombre: persona, accion: "quitar", persona: (mensaje.from && mensaje.from.first_name) || "Telegram" }),
+      });
+      const dd = await r.json().catch(() => ({}));
+      await enviar(chatId, r.ok ? `${dd.mensaje || "Hecho."}\n\n${BASE}/bote/${destino.id}` : `No lo he podido quitar: ${dd.error || r.status}`);
+      return respuesta(res, 200, { ok: true });
+    }
+
     if (intencion.accion === "estado" || intencion.accion === "estado_bote") {
       const d = await leerEstado();
       const buscado = (intencion.bote || "").toString().trim();
@@ -245,11 +340,12 @@ export default async function handler(req, res) {
     if (intencion.accion === "aviso_pago") {
       const persona = (intencion.persona || "").toString().trim();
       if (!persona) {
-        await enviar(chatId, "¿Quién ha pagado? Escríbelo así: <b>he pagado y soy &lt;tu nombre&gt;</b>.");
+        await enviar(chatId, "¿Quién ha pagado? Dime tu nombre.");
         return respuesta(res, 200, { ok: true });
       }
       const bote = (intencion.bote || "").toString().trim().toLowerCase().replace(/\s+/g, "-") || null;
-      await enviar(chatId, await apuntarAviso(chatId, persona, bote));
+      const importe = intencion.importe === null || intencion.importe === undefined ? null : Number(intencion.importe);
+      await enviar(chatId, await apuntarAviso(chatId, persona, bote, Number.isFinite(importe) ? importe : null));
       return respuesta(res, 200, { ok: true });
     }
 
@@ -257,11 +353,8 @@ export default async function handler(req, res) {
       const nombre = (intencion.nombre_bote || "").toString().trim();
       const miembros = Array.isArray(intencion.miembros) ? intencion.miembros : [];
       const total = intencion.total === null || intencion.total === undefined ? "" : String(intencion.total);
-      if (!nombre || miembros.length < 2) {
-        await enviar(
-          chatId,
-          "Para crear el bote me falta algo. Escríbelo así: <b>crear bote nombre | total | uno, dos, tres</b>"
-        );
+      if (!nombre) {
+        await enviar(chatId, "¿De qué es el bote? Dímelo y lo creo.");
         return respuesta(res, 200, { ok: true });
       }
       await enviar(chatId, await crearBote(chatId, `${nombre} | ${total} | ${miembros.join(", ")}`));
