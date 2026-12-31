@@ -16,88 +16,87 @@
   "miembros": [
     {
       "nombre": "Alba A.",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Ana",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Borja A.",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Clemente",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Duaso",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Eslam",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Jorge",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Hector L.",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Mini S.",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Pablete",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Rocy",
-      "cuota": 10.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Rosa",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Ruben",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Samu",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Tolo",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Tris",
-      "cuota": 30.0,
       "estado": "pendiente"
     },
     {
       "nombre": "Sergio S.",
-      "cuota": 30.0,
       "estado": "pendiente"
+    }
+  ],
+  "sin_identificar": [
+    {
+      "id": "2026-12-30-1.00",
+      "fecha": "2026-12-30",
+      "hora": "",
+      "importe": 1.0,
+      "reclamar": "https://docs.google.com/forms/d/e/1FAIpQLSdaKyL_HHXRY8ISb61AQYgi9Ecn9lXPg_vYUF0zaKutIitaJQ/viewform?usp=pp_url&entry.575948265=2026-12-30-1.00"
+    },
+    {
+      "id": "2026-12-31-1.00",
+      "fecha": "2026-12-31",
+      "hora": "",
+      "importe": 1.0,
+      "reclamar": "https://docs.google.com/forms/d/e/1FAIpQLSdaKyL_HHXRY8ISb61AQYgi9Ecn9lXPg_vYUF0zaKutIitaJQ/viewform?usp=pp_url&entry.575948265=2026-12-31-1.00"
     }
   ],
   "botes": []
