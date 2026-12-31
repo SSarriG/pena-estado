@@ -22,6 +22,15 @@ const html = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").repla
 /** La misma clave que usan estado.py y lib/vivo.js para enganchar una devolución con su gasto. */
 const claveGasto = (g) =>
   [g.fecha || "", normalizar(g.que || g.concepto || ""), Number(g.importe ?? 0).toFixed(2), normalizar(g.puesto_por || g.pagado_por || "")].join("|");
+const fnv = (txt) => {
+  let h = 2166136261;
+  for (let i = 0; i < txt.length; i++) {
+    h ^= txt.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+};
+const idDeGasto = (g) => "g-" + fnv(claveGasto(g));
 
 /**
  * Devoluciones: dinero que sale de la cuenta (o se descuenta de la cuota) para
@@ -63,7 +72,22 @@ async function apuntarDevolucion(cuerpo, res) {
     const f = await leerFichero("datos/devoluciones.csv");
     const filas = f ? analizarCsv(f.texto) : [];
     const cuerpoFilas = filas.length > 1 ? filas.slice(1) : [];
-    const antes = cuerpo.antes && typeof cuerpo.antes === "object" ? cuerpo.antes : null;
+    // El gasto puede venir como `antes` (la fila tal cual) o como su id, el que publica el estado.
+    let antes = cuerpo.antes && typeof cuerpo.antes === "object" ? cuerpo.antes : null;
+    const idPedido = (cuerpo.gasto || "").toString().trim();
+    const gastosF = await leerFichero("datos/gastos.csv");
+    const tabla = gastosF ? analizarCsv(gastosF.texto) : [];
+    const col = (c) => (tabla[0] || []).indexOf(c);
+    const filaDeGasto = (r) => ({
+      fecha: (r[col("fecha")] || "").trim(),
+      que: (r[col("concepto")] || "").trim(),
+      importe: Number(String(r[col("importe")] ?? "").replace(",", ".")) || 0,
+      puesto_por: (r[col("pagado_por")] || "").trim(),
+    });
+    if (!antes && idPedido && col("fecha") >= 0) {
+      const encontrada = tabla.slice(1).find((r) => idDeGasto(filaDeGasto(r)) === idPedido);
+      if (encontrada) antes = filaDeGasto(encontrada);
+    }
     const clave = antes ? claveGasto(antes) : "";
     if (clave) {
       const iG = (filas[0] || []).indexOf("gasto");
@@ -72,9 +96,6 @@ async function apuntarDevolucion(cuerpo, res) {
         return respuesta(res, 409, { ok: false, error: "Ese gasto ya está marcado como devuelto. No lo apunto dos veces." });
       }
       // El gasto tiene que existir tal y como me lo mandan, y no se puede devolver más de lo que fue.
-      const gastosF = await leerFichero("datos/gastos.csv");
-      const tabla = gastosF ? analizarCsv(gastosF.texto) : [];
-      const col = (c) => (tabla[0] || []).indexOf(c);
       const cual = tabla.findIndex((r, i) => i && col("fecha") >= 0 && (r[col("fecha")] || "") === (antes.fecha || "")
         && normalizar(r[col("concepto")] || "") === normalizar(antes.que || antes.concepto || "")
         && Math.abs((Number(String(r[col("importe")] ?? "").replace(",", ".")) || 0) - Number(antes.importe ?? 0)) < 0.005
@@ -140,7 +161,7 @@ export default async function handler(req, res) {
   // Un gasto no lleva id: para corregir o quitar se manda como estaba, y si ya no está así no se toca nada.
   const accion = (cuerpo.accion || "crear").toString().trim().toLowerCase();
   const antes = cuerpo.antes && typeof cuerpo.antes === "object" ? cuerpo.antes : null;
-  if (accion === "devolver") return await apuntarDevolucion(cuerpo, res);
+  if (accion === "devolver" || accion === "devuelto") return await apuntarDevolucion(cuerpo, res);
   if (!["crear", "corregir", "quitar"].includes(accion)) return respuesta(res, 400, { ok: false, error: "No sé hacer eso con un gasto." });
   if (accion !== "crear" && !antes) return respuesta(res, 400, { ok: false, error: "Dime qué gasto es." });
   const HA_CAMBIADO = { ok: false, error: "Ese gasto ha cambiado mientras tanto. Recarga la página y mira cómo está." };
