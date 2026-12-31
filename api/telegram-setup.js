@@ -1,5 +1,6 @@
 import { respuesta } from "../lib/gh.js";
 import { configTelegram, guardarConfigTelegram } from "../lib/telegram.js";
+import { entender, hayModelo } from "../lib/entender.js";
 
 const CLAVE = "k7q2mzp4vhnr8tsxw3jyd9be";
 const API = "https://api.telegram.org";
@@ -42,6 +43,8 @@ export default async function handler(req, res) {
         chats.push({ id: c.id, tipo: c.type, titulo: c.title || [c.first_name, c.last_name].filter(Boolean).join(" ") });
       }
     }
+    const frase = (cuerpo.probar || req.query.probar || "").toString().trim();
+    const prueba = frase ? await entender(frase) : null;
     const webhook = await (await fetch(`${API}/bot${token}/getWebhookInfo`)).json();
     return respuesta(res, 200, {
       ok: true,
@@ -54,6 +57,8 @@ export default async function handler(req, res) {
       webhook_url: (webhook.result && webhook.result.url) || "",
       webhook_pending: (webhook.result && webhook.result.pending_update_count) || 0,
       chats,
+      modelo_configurado: hayModelo(),
+      prueba: frase ? { frase, salida: prueba } : null,
       config: cfg,
     });
   } catch (e) {
