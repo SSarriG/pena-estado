@@ -5,7 +5,13 @@
     "id": "2027-01",
     "etiqueta": "enero 2027",
     "cobrado": 0,
-    "pendiente": 490.0
+    "pendiente": 490.0,
+    "avisos": {
+      "recientes": 0,
+      "vencidos": 0,
+      "aviso": "ninguno",
+      "dias_margen": 3
+    }
   },
   "saldo": 18.25,
   "banco": {
@@ -93,21 +99,21 @@
       "fecha": "2026-12-30",
       "hora": "",
       "importe": 1.0,
-      "reclamar": "https://docs.google.com/forms/d/e/1FAIpQLSdaKyL_HHXRY8ISb61AQYgi9Ecn9lXPg_vYUF0zaKutIitaJQ/viewform?usp=pp_url&entry.575948265=2026-12-30-1.00-18.25"
+      "reclamar": "https://pena-estado.vercel.app/?reclamo=2026-12-30-1.00-18.25"
     },
     {
       "id": "2026-12-31-1.00-19.25",
       "fecha": "2026-12-31",
       "hora": "",
       "importe": 1.0,
-      "reclamar": "https://docs.google.com/forms/d/e/1FAIpQLSdaKyL_HHXRY8ISb61AQYgi9Ecn9lXPg_vYUF0zaKutIitaJQ/viewform?usp=pp_url&entry.575948265=2026-12-31-1.00-19.25"
+      "reclamar": "https://pena-estado.vercel.app/?reclamo=2026-12-31-1.00-19.25"
     },
     {
       "id": "2026-12-31-1.00-20.25",
       "fecha": "2026-12-31",
       "hora": "",
       "importe": 1.0,
-      "reclamar": "https://docs.google.com/forms/d/e/1FAIpQLSdaKyL_HHXRY8ISb61AQYgi9Ecn9lXPg_vYUF0zaKutIitaJQ/viewform?usp=pp_url&entry.575948265=2026-12-31-1.00-20.25"
+      "reclamar": "https://pena-estado.vercel.app/?reclamo=2026-12-31-1.00-20.25"
     }
   ],
   "botes": []
