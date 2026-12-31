@@ -100,7 +100,7 @@ export default async function handler(req, res) {
 
     return respuesta(res, 200, {
       ok: true,
-      mensaje: `Apuntado, ${miembro}. En un minuto verás tu cuota como pagada y el ingreso desaparecerá de la lista.`,
+      mensaje: `Apuntado, ${miembro}. Queda pendiente de que lo mire y lo confirme; el ingreso no se toca hasta entonces.`,
     });
   } catch (e) {
     console.error(e);

@@ -1,0 +1,205 @@
+import { respuesta } from "../lib/gh.js";
+import { enviar, chatPermitido, chatsPermitidos, descargarFichero, hayToken } from "../lib/telegram.js";
+
+const BASE = process.env.WEB_BASE || "https://pena-estado.vercel.app";
+
+const AYUDA = [
+  "Soy el bot de la tesorería de la Peña. Lo que sé hacer:",
+  "",
+  "· <b>estado</b> — cómo va la cuota del mes y los botes.",
+  "· <b>estado &lt;bote&gt;</b> — el detalle de un bote.",
+  "· <b>he pagado &lt;tu nombre&gt;</b> — avisas de que has pagado la cuota.",
+  "· <b>he pagado &lt;tu nombre&gt; &lt;bote&gt;</b> — avisas de un bote.",
+  "· <b>crear bote &lt;nombre&gt; | &lt;total&gt; | &lt;uno, dos, tres&gt;</b> — deja el bote en borrador.",
+  "· Una <b>foto</b> con el nombre del bote en el pie — la guardo como recibo pendiente.",
+  "",
+  "Lo que dices que has pagado queda como <i>avisado</i>: se confirma cuando el ingreso llega al banco.",
+].join("\n");
+
+function eur(n) {
+  return new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(n ?? 0);
+}
+
+async function leerEstado() {
+  const r = await fetch(`${BASE}/api/estado`, { headers: { "Cache-Control": "no-cache" } });
+  if (!r.ok) throw new Error(`estado ${r.status}`);
+  return r.json();
+}
+
+function resumenCuota(d) {
+  const mes = d.mes || {};
+  const miembros = d.miembros || [];
+  const pagados = miembros.filter((m) => m.estado === "pagado").length;
+  const avisados = miembros.filter((m) => m.estado === "avisado" || m.estado === "avisado_vencido").length;
+  const lineas = [
+    `<b>Cuota de ${mes.etiqueta || ""}</b>`,
+    `Cobrado ${eur(mes.cobrado)} · pendiente ${eur(mes.pendiente)}`,
+    `Han pagado ${pagados} de ${miembros.length}`,
+  ];
+  if (avisados) lineas.push(`Avisados sin confirmar: ${avisados}`);
+  if (mes.avisos && mes.avisos.aviso === "fuerte") {
+    lineas.push("⚠️ Hay avisos de hace más de " + (mes.avisos.dias_margen || 3) + " días sin ingreso.");
+  }
+  if (d.sin_identificar && d.sin_identificar.length) {
+    lineas.push(`Ingresos sin asignar: ${d.sin_identificar.length} (${eur(d.sin_identificar.reduce((s, x) => s + x.importe, 0))})`);
+  }
+  if (d.botes && d.botes.length) {
+    lineas.push("", "<b>Botes</b>");
+    for (const b of d.botes) {
+      const faltan = (b.faltan || []).length;
+      lineas.push(`· ${b.nombre}: ${eur(b.recaudado)}${b.objetivo ? " de " + eur(b.objetivo) : ""}${faltan ? ` · faltan ${faltan}` : " · completo"}`);
+    }
+  }
+  lineas.push("", BASE + "/");
+  return lineas.join("\n");
+}
+
+function resumenBote(d, buscado) {
+  const objetivo = (buscado || "").toString().trim().toLowerCase();
+  const b = (d.botes || []).find(
+    (x) => (x.id || "").toLowerCase() === objetivo || (x.nombre || "").toLowerCase().includes(objetivo)
+  );
+  if (!b) return null;
+  const lineas = [
+    `<b>${b.nombre}</b>`,
+    `Recaudado ${eur(b.recaudado)}${b.objetivo ? " de " + eur(b.objetivo) : ""}${b.aportacion ? ` · ${eur(b.aportacion)} por persona` : ""}`,
+    `Han pagado ${b.pagan}${(b.faltan || []).length ? ` · faltan ${b.faltan.length}: ${b.faltan.join(", ")}` : " · completo"}`,
+  ];
+  if (b.avisos && b.avisos.aviso !== "ninguno") {
+    lineas.push(`Avisados sin confirmar: ${(b.avisos.recientes || 0) + (b.avisos.vencidos || 0)}`);
+  }
+  lineas.push("", `${BASE}/bote/${b.id}`);
+  return lineas.join("\n");
+}
+
+async function apuntarAviso(chatId, persona, bote) {
+  const r = await fetch(`${BASE}/api/marca`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ persona, ambito: bote || "cuota" }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (r.ok) return `Apuntado: <b>${d.estado === "avisado" ? "avisado" : "ok"}</b>. ${d.mensaje || ""}`;
+  return `No lo he podido apuntar: ${d.error || r.status}`;
+}
+
+async function crearBote(chatId, texto) {
+  const partes = texto.split("|").map((p) => p.trim());
+  if (partes.length < 3) {
+    return "Para crear un bote: <b>crear bote nombre | total | uno, dos, tres</b>";
+  }
+  const [nombre, total, lista] = partes;
+  const miembros = lista.split(",").map((m) => m.trim()).filter(Boolean);
+  const r = await fetch(`${BASE}/api/bote`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nombre, coste_total: total, miembros, persona: "Bot de la Peña" }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (r.ok) return `${d.mensaje}\n\nCuando esté publicado: ${BASE}/bote/${d.id}`;
+  return `No lo he podido crear: ${d.error || r.status}`;
+}
+
+async function recibirFoto(chatId, mensaje) {
+  const pie = (mensaje.caption || "").trim();
+  const fotos = mensaje.photo || [];
+  if (!fotos.length) return;
+  if (!pie) {
+    await enviar(chatId, "Para guardar la foto necesito saber de qué bote es: mándala otra vez con el nombre del bote en el pie.");
+    return;
+  }
+  try {
+    const grande = fotos[fotos.length - 1];
+    const { buffer } = await descargarFichero(grande.file_id);
+    const datos = `data:image/jpeg;base64,${buffer.toString("base64")}`;
+    const r = await fetch(`${BASE}/api/subir`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bote: pie, nombre: (mensaje.from && mensaje.from.first_name) || "Telegram", tipo: "image/jpeg", imagen: datos }),
+    });
+    const d = await r.json().catch(() => ({}));
+    await enviar(chatId, r.ok ? d.mensaje : `No he podido guardar la foto: ${d.error || r.status}`);
+  } catch (e) {
+    console.error(e);
+    await enviar(chatId, "No he podido guardar la foto. Prueba en un rato.");
+  }
+}
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") return respuesta(res, 405, { ok: false, error: "Solo POST" });
+
+  const secreto = process.env.TELEGRAM_SECRET;
+  if (secreto && req.headers["x-telegram-bot-api-secret-token"] !== secreto) {
+    return respuesta(res, 401, { ok: false, error: "No" });
+  }
+  if (!hayToken()) return respuesta(res, 500, { ok: false, error: "Falta el token del bot." });
+
+  const update = req.body || {};
+  const mensaje = update.message || update.edited_message;
+  if (!mensaje) return respuesta(res, 200, { ok: true });
+
+  const chatId = String((mensaje.chat && mensaje.chat.id) || "");
+
+  // Primer arranque: si todavía no hay chat configurado, solo devuelvo el id para poder fijarlo.
+  if (chatsPermitidos().length === 0) {
+    await enviar(chatId, `Chat id: <code>${chatId}</code>. Todavía no está configurado: pásaselo a Sergio.`);
+    return respuesta(res, 200, { ok: true });
+  }
+  if (!chatPermitido(chatId)) return respuesta(res, 200, { ok: true });
+
+  try {
+    if (mensaje.photo) {
+      await recibirFoto(chatId, mensaje);
+      return respuesta(res, 200, { ok: true });
+    }
+
+    const texto = (mensaje.text || "").trim();
+    if (!texto) return respuesta(res, 200, { ok: true });
+    const limpio = texto.replace(/^\/([a-zA-Z]+)@[^\s]+/, "/$1");
+    const minus = limpio.toLowerCase();
+
+    if (/^\/(start|ayuda|help)\b/.test(minus) || minus === "ayuda") {
+      await enviar(chatId, AYUDA);
+      return respuesta(res, 200, { ok: true });
+    }
+
+    if (minus === "estado" || minus === "/estado" || minus.startsWith("estado ") || minus.startsWith("/estado ")) {
+      const resto = minus.replace(/^\/?estado\s*/, "").trim();
+      const d = await leerEstado();
+      const respuestaTexto = resto ? resumenBote(d, resto) || `No encuentro ningún bote que se llame «${resto}».` : resumenCuota(d);
+      await enviar(chatId, respuestaTexto);
+      return respuesta(res, 200, { ok: true });
+    }
+
+    const pagado = minus.match(/^\/?(he pagado|pagado|ya he pagado)\s+(.+)$/);
+    if (pagado) {
+      const resto = texto.replace(/^\/?(he pagado|pagado|ya he pagado)\s+/i, "").trim();
+      const partes = resto.split(/\s+en\s+|\s+/);
+      let bote = null;
+      let persona = resto;
+      const idx = resto.toLowerCase().lastIndexOf(" en ");
+      if (idx > 0) {
+        persona = resto.slice(0, idx).trim();
+        bote = resto.slice(idx + 4).trim().toLowerCase().replace(/\s+/g, "-");
+      }
+      await enviar(chatId, await apuntarAviso(chatId, persona, bote));
+      return respuesta(res, 200, { ok: true });
+    }
+
+    const crear = minus.match(/^\/?crear bote\s+(.+)$/);
+    if (crear) {
+      const resto = texto.replace(/^\/?crear bote\s+/i, "");
+      await enviar(chatId, await crearBote(chatId, resto));
+      return respuesta(res, 200, { ok: true });
+    }
+
+    await enviar(chatId, "No te he entendido. Escribe <b>ayuda</b> y te digo lo que sé hacer.");
+    return respuesta(res, 200, { ok: true });
+  } catch (e) {
+    console.error(e);
+    try {
+      await enviar(chatId, "Algo se ha roto por dentro. Prueba otra vez en un rato.");
+    } catch {}
+    return respuesta(res, 200, { ok: true });
+  }
+}

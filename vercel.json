@@ -1,5 +1,8 @@
 {
   "rewrites": [
     { "source": "/estado.json", "destination": "/api/estado" }
+  ],
+  "crons": [
+    { "path": "/api/cron", "schedule": "0 9 10,20 * *" }
   ]
 }
