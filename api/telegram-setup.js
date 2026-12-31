@@ -5,7 +5,10 @@ const CLAVE = "k7q2mzp4vhnr8tsxw3jyd9be";
 const API = "https://api.telegram.org";
 
 export default async function handler(req, res) {
-  if ((req.query.clave || "") !== CLAVE) return respuesta(res, 401, { ok: false, error: "No" });
+  const recibida = String((req.query && req.query.clave) || req.headers["x-pena-clave"] || "");
+  if (recibida !== CLAVE) {
+    return respuesta(res, 401, { ok: false, error: "No", largo: recibida.length, tiene_query: Boolean(req.query) });
+  }
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) return respuesta(res, 500, { ok: false, error: "Falta TELEGRAM_BOT_TOKEN en el entorno." });
 
