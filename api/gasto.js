@@ -16,6 +16,13 @@ function numero(valor) {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 
+/** «La cuenta de la Peña» y sus variantes son la cuenta, no una persona. */
+const ETIQUETAS_CUENTA = ["cuenta", "la cuenta", "cuenta de la pena", "la cuenta de la pena", "pena", "la pena", "grupo", "el grupo"];
+const esCuenta = (v) => {
+  const n = normalizar(v);
+  return n.startsWith("cuenta") || ETIQUETAS_CUENTA.includes(n);
+};
+
 const CABECERA_DEV = ["fecha", "persona", "importe", "concepto", "medio", "apuntado_por", "nota", "gasto"];
 const eur = (n) => new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(n);
 const html = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -192,7 +199,7 @@ export default async function handler(req, res) {
         que,
         importe,
         para: participantes,
-        puesto_por: puesto ? resolverPersona(canonicos.concat(miembros), puesto) || puesto : "cuenta",
+        puesto_por: esCuenta(puesto) || !puesto ? "cuenta" : resolverPersona(canonicos.concat(miembros), puesto) || puesto,
         apuntado_por: resolverPersona(canonicos, quien) || quien,
         fecha: (cuerpo.fecha || hoyIso()).toString(),
         nota,
@@ -234,7 +241,7 @@ export default async function handler(req, res) {
       fecha: (cuerpo.fecha || hoyIso()).toString(),
       concepto: que,
       importe: importe.toFixed(2),
-      pagado_por: puesto ? resolverPersona(canonicos, puesto) || puesto : "cuenta",
+      pagado_por: esCuenta(puesto) || !puesto ? "cuenta" : resolverPersona(canonicos, puesto) || puesto,
       nota: nota || `apuntado por ${resolverPersona(canonicos, quien) || quien}`,
     };
     const nuevo = cabecera
