@@ -1,4 +1,4 @@
-import { analizarCsv, leerFichero, normalizar, respuesta } from "../lib/gh.js";
+import { analizarCsv, leerFichero, normalizar, resolverPersona, respuesta } from "../lib/gh.js";
 import { enviar, chatPermitido, chatsPermitidos, descargarFichero, hayToken, configTelegram, leerContexto, guardarContexto, borrarContexto } from "../lib/telegram.js";
 import { entender, hayModelo } from "../lib/entender.js";
 
@@ -63,14 +63,13 @@ function resumenCuota(d) {
   return lineas.join("\n");
 }
 
+/** El miembro del libro, se escriba como se escriba: «ruben» y «Rubén» son la misma persona. */
 function quienEs(d, nombre) {
-  if (!nombre) return null;
-  const n = nombre.toString().trim().toLowerCase();
   const lista = d.miembros || [];
-  const exacto = lista.find((m) => (m.nombre || "").toLowerCase() === n);
-  if (exacto) return exacto;
-  const porNombre = lista.filter((m) => (m.nombre || "").toLowerCase().split(" ")[0] === n.split(" ")[0]);
-  return porNombre.length === 1 ? porNombre[0] : null;
+  const nombres = lista.map((m) => m.nombre);
+  const escrito = (nombre || "").toString().trim();
+  const cual = resolverPersona(nombres, escrito) || resolverPersona(nombres, escrito.split(/\s+/)[0]);
+  return lista.find((m) => m.nombre === cual) || null;
 }
 
 /** Pregunta algo y lo recuerda 15 minutos, para entender la respuesta aunque sea solo «sí» o «los debe». */
