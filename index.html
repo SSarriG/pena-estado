@@ -36,6 +36,8 @@
   .barra { height:8px; background:var(--linea); border-radius:99px; overflow:hidden; margin:10px 0 8px; }
   .barra span { display:block; height:100%; background:var(--ok); border-radius:99px; }
   .bote .faltan { font-size:14px; color:var(--suave); margin:0; }
+  .bote .porpersona { font-size:14px; color:var(--suave); margin:0 0 6px; }
+  .bote .recibo { display:block; margin-top:10px; border-radius:10px; border:1px solid var(--linea); max-width:100%; height:auto; }
   .cerrado { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--suave); border:1px solid var(--linea); border-radius:999px; padding:2px 8px; }
   footer { font-size:12px; color:var(--suave); text-align:center; line-height:1.6; }
   .error { color:var(--no); font-size:14px; }
@@ -153,6 +155,8 @@ function pintar(d) {
         '<span class="cifras">' + eur(b.recaudado) + (b.objetivo ? ' de ' + eur(b.objetivo) : '') +
         (b.cerrado ? ' <span class="cerrado">cerrado</span>' : '') + '</span></div>' +
         (b.objetivo ? '<div class="barra"><span style="width:' + pct + '%"></span></div>' : '') +
+        (b.aportacion ? '<p class="porpersona">' + eur(b.aportacion) + ' por persona</p>' : '') +
+        (b.recibo ? '<a href="' + esc(b.recibo) + '" target="_blank" rel="noopener"><img class="recibo" src="' + esc(b.recibo) + '" alt="Recibo de ' + esc(b.nombre) + '"></a>' : '') +
         '<p class="faltan">' + (b.faltan && b.faltan.length
           ? 'Faltan ' + b.faltan.length + ': ' + b.faltan.map(esc).join(', ')
           : 'Están todos') + '</p>';
