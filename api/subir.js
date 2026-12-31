@@ -30,19 +30,23 @@ export default async function handler(req, res) {
 
   if (!bote) return respuesta(res, 400, { ok: false, error: "Dime de qué bote es la foto." });
   if (!nombre) return respuesta(res, 400, { ok: false, error: "Escribe tu nombre para saber quién la sube." });
-  if (!TIPOS[tipo]) return respuesta(res, 415, { ok: false, error: "Solo vale foto en JPG, PNG o WEBP." });
   if (!datos.startsWith("data:")) return respuesta(res, 400, { ok: false, error: "La foto no ha llegado bien. Prueba otra vez." });
+
+  // El tipo puede venir en `tipo` (MIME) o dentro del propio data URL; manda el que sea valido.
+  const mimeDatos = (datos.match(/^data:([^;,]+)[;,]/) || [])[1] || "";
+  const mime = TIPOS[tipo] ? tipo : TIPOS[mimeDatos] ? mimeDatos : "";
+  if (!mime) return respuesta(res, 415, { ok: false, error: "Solo vale foto en JPG, PNG o WEBP." });
 
   const base64 = datos.slice(datos.indexOf(",") + 1);
   const buffer = Buffer.from(base64, "base64");
   if (buffer.length > LIMITE_BYTES) {
     return respuesta(res, 413, { ok: false, error: "La foto pesa demasiado (máximo 3,5 MB). Hazla con menos resolución." });
   }
-  if (buffer.length < 1024) return respuesta(res, 400, { ok: false, error: "Esa foto parece vacía. Prueba otra vez." });
+  if (buffer.length < 256) return respuesta(res, 400, { ok: false, error: "Esa foto parece vacía. Prueba otra vez." });
 
   try {
     const sello = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
-    const fichero = `recibos/pendientes/${sello}-${slug(bote)}-${slug(nombre)}.${TIPOS[tipo]}`;
+    const fichero = `recibos/pendientes/${sello}-${slug(bote)}-${slug(nombre)}.${TIPOS[mime]}`;
 
     await escribirBinario(fichero, buffer, `Foto de ticket pendiente: ${bote} (${nombre})`);
 

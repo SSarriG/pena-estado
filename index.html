@@ -91,8 +91,9 @@
 <script>
 const eur = n => new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(n ?? 0);
 
-fetch('estado.json', { cache: 'no-store' })
-  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+const cargar = (url) => fetch(url, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+cargar('api/estado')
+  .catch(() => cargar('estado.json'))
   .then(pintar)
   .catch(e => { document.getElementById('actualizado').innerHTML = '<span class="error">No se ha podido cargar el estado (' + e.message + ').</span>'; });
 
