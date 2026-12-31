@@ -77,7 +77,7 @@ export default async function handler(req, res) {
     return respuesta(res, 200, {
       ok: true,
       id,
-      mensaje: "Bote creado y guardado en borrador. No sale en la página hasta que Sergio lo revise y lo publique; añade quién entra y los gastos cuando los sepas.",
+      mensaje: "Bote creado y guardado en borrador. No sale en la página hasta que se revise y se publique; añade quién entra y los gastos cuando los sepas.",
     });
   } catch (e) {
     console.error(e);
