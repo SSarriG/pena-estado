@@ -46,7 +46,20 @@ export default async function handler(req, res) {
       if (!persona) {
         return respuesta(res, 400, { ok: false, error: `No encuentro a «${nombre}» entre los miembros. Escríbelo como aparece en la lista.` });
       }
-      if (!periodo) periodo = mesActual();
+      if (!periodo) {
+        // El mes que se está cobrando es el que enseña la página, no el del calendario.
+        let porDefecto = mesActual();
+        const estadoF = await leerFichero("estado.json");
+        if (estadoF) {
+          try {
+            const e = JSON.parse(estadoF.texto);
+            if (e.mes && e.mes.id) porDefecto = e.mes.id;
+          } catch {
+            /* si no se puede leer, se queda el mes en curso */
+          }
+        }
+        periodo = porDefecto;
+      }
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo)) {
         return respuesta(res, 400, { ok: false, error: "El mes no es válido." });
       }
@@ -62,22 +75,35 @@ export default async function handler(req, res) {
       periodo = "";
     }
 
-    // Ya consta como pagado en el libro: no hace falta aviso.
+    // Cuánto lleva pagado de verdad y cuánto le toca: con eso se decide si hace falta aviso.
     const rutaPagos = normalizar(ambito) === "cuota" ? "datos/cuotas.csv" : `botes/${ambito}.csv`;
     const pagosF = await leerFichero(rutaPagos);
+    let yaPagado = 0;
     if (pagosF) {
       const filas = analizarCsv(pagosF.texto);
       const cabecera = filas[0] || [];
       const iP = cabecera.findIndex((c) => normalizar(c) === "persona");
       const iMes = cabecera.findIndex((c) => normalizar(c) === "mes");
-      const yaEsta = filas.slice(1).some((f) => {
-        if (normalizar(f[iP] || "") !== normalizar(persona)) return false;
-        if (normalizar(ambito) === "cuota") return (f[iMes] || "").trim() === periodo;
-        return true;
-      });
-      if (yaEsta) {
-        return respuesta(res, 409, { ok: false, error: "Ya constas como pagado. No hace falta avisar." });
+      const iImp = cabecera.findIndex((c) => normalizar(c) === "importe");
+      for (const f of filas.slice(1)) {
+        if (iP < 0 || normalizar(f[iP] || "") !== normalizar(persona)) continue;
+        if (normalizar(ambito) === "cuota" && (f[iMes] || "").trim() !== periodo) continue;
+        yaPagado += Number(String(f[iImp] || "0").replace(",", ".")) || 0;
       }
+      yaPagado = Math.round(yaPagado * 100) / 100;
+    }
+
+    let objetivo = 0;
+    if (normalizar(ambito) === "cuota") {
+      const cuotas = config.cuotas_por_persona || {};
+      const propia = Object.entries(cuotas).find(([k]) => normalizar(k) === normalizar(persona));
+      objetivo = Number(propia ? propia[1] : config.cuota_mensual || 0) || 0;
+    } else if (fichaBote) {
+      objetivo = Number(fichaBote.aportacion || 0) || 0;
+    }
+
+    if (objetivo > 0 && yaPagado + 0.005 >= objetivo) {
+      return respuesta(res, 409, { ok: false, error: "Ya constas como pagado. No hace falta avisar." });
     }
 
     const marcasF = await leerFichero("datos/marcas.csv");
@@ -86,7 +112,7 @@ export default async function handler(req, res) {
     const cuerpoFilas = filas[0] && filas[0].length >= 6 ? filas.slice(1) : [];
     const col = (fila, clave) => fila[cabecera.findIndex((c) => normalizar(c) === clave)] || "";
 
-    const yaAvisado = cuerpoFilas.some(
+    const yaAvisado = yaPagado === 0 && cuerpoFilas.some(
       (f) =>
         normalizar(col(f, "persona")) === normalizar(persona) &&
         normalizar(col(f, "ambito")) === normalizar(ambito) &&
@@ -105,10 +131,14 @@ export default async function handler(req, res) {
       marcasF ? marcasF.sha : undefined
     );
 
+    const falta = objetivo > 0 ? Math.round((objetivo - yaPagado) * 100) / 100 : 0;
     return respuesta(res, 200, {
       ok: true,
       estado: "avisado",
-      mensaje: "Aviso apuntado. No cuenta como pagado hasta que el ingreso llegue al banco; en la página sales como avisado.",
+      mensaje:
+        yaPagado > 0 && falta > 0
+          ? `Aviso apuntado. Te faltan ${falta.toFixed(2).replace(".", ",")} € para cubrir tu parte; en la página sigues saliendo como pendiente hasta que llegue el ingreso.`
+          : "Aviso apuntado. No cuenta como pagado hasta que el ingreso llegue al banco; en la página sales como avisado.",
     });
   } catch (e) {
     console.error(e);
