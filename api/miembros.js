@@ -1,0 +1,61 @@
+import { leerFichero, escribirFichero, respuesta } from "../lib/gh.js";
+
+async function leerCuerpo(req) {
+  const trozos = [];
+  for await (const t of req) trozos.push(t);
+  try {
+    return JSON.parse(Buffer.concat(trozos).toString("utf8") || "{}");
+  } catch {
+    return null;
+  }
+}
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") return respuesta(res, 405, { ok: false, error: "Solo POST" });
+
+  const cuerpo = await leerCuerpo(req);
+  if (!cuerpo) return respuesta(res, 400, { ok: false, error: "No he entendido la petición." });
+
+  const bote = (cuerpo.bote || "").toString().trim();
+  const quien = (cuerpo.persona || "").toString().trim();
+  const lista = Array.isArray(cuerpo.miembros) ? cuerpo.miembros : null;
+
+  if (!bote) return respuesta(res, 400, { ok: false, error: "Dime de qué bote es la lista." });
+  if (!quien) return respuesta(res, 400, { ok: false, error: "Escribe tu nombre para saber quién lo cambia." });
+  if (!lista) return respuesta(res, 400, { ok: false, error: "Falta la lista de quién entra." });
+
+  const miembros = [...new Set(lista.map((m) => m.toString().trim()).filter(Boolean))];
+  if (!miembros.length) return respuesta(res, 400, { ok: false, error: "El bote no puede quedarse sin gente." });
+
+  try {
+    const fichaF = await leerFichero(`botes/${bote}.json`);
+    if (!fichaF) return respuesta(res, 404, { ok: false, error: "Ese bote no existe." });
+    const ficha = JSON.parse(fichaF.texto);
+    if (ficha.cerrado) return respuesta(res, 409, { ok: false, error: "Ese bote está cerrado; no se toca." });
+
+    const antes = (ficha.miembros || []).map((m) => m.toString().trim());
+    ficha.miembros = miembros;
+
+    await escribirFichero(
+      `botes/${bote}.json`,
+      JSON.stringify(ficha, null, 2) + "\n",
+      `Quién entra en el bote ${ficha.nombre || bote} (${quien})`,
+      fichaF.sha
+    );
+
+    const entran = miembros.filter((m) => !antes.includes(m));
+    const salen = antes.filter((m) => !miembros.includes(m));
+    const partes = [];
+    if (entran.length) partes.push(`entran ${entran.join(", ")}`);
+    if (salen.length) partes.push(`salen ${salen.join(", ")}`);
+
+    return respuesta(res, 200, {
+      ok: true,
+      miembros,
+      mensaje: partes.length ? `Lista cambiada: ${partes.join("; ")}.` : "La lista estaba ya así.",
+    });
+  } catch (e) {
+    console.error(e);
+    return respuesta(res, 500, { ok: false, error: "No he podido cambiar la lista. Inténtalo en un rato." });
+  }
+}

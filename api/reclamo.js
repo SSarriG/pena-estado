@@ -1,26 +1,15 @@
-import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, hoyIso, respuesta } from "../lib/gh.js";
+import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, hoyIso, respuesta, nombrePublico, resolverPersona } from "../lib/gh.js";
 
 const COLUMNAS_RECLAMOS = ["codigo", "fecha_reclamo", "persona", "destino", "estado", "motivo"];
 
 async function leerCuerpo(req) {
   const trozos = [];
   for await (const t of req) trozos.push(t);
-  const texto = Buffer.concat(trozos).toString("utf8");
   try {
-    return JSON.parse(texto || "{}");
+    return JSON.parse(Buffer.concat(trozos).toString("utf8") || "{}");
   } catch {
     return null;
   }
-}
-
-function buscarMiembro(miembros, nombre) {
-  const n = normalizar(nombre);
-  if (!n) return null;
-  const exacto = miembros.find((m) => normalizar(m) === n);
-  if (exacto) return exacto;
-  const porNombre = miembros.filter((m) => normalizar(m).split(" ")[0] === n);
-  if (porNombre.length === 1) return porNombre[0];
-  return null;
 }
 
 export default async function handler(req, res) {
@@ -30,51 +19,76 @@ export default async function handler(req, res) {
   if (!cuerpo) return respuesta(res, 400, { ok: false, error: "No he entendido la petición." });
 
   const codigo = (cuerpo.codigo || "").toString().trim();
-  const nombre = (cuerpo.nombre || "").toString().trim();
-  const destino = (cuerpo.destino || "cuota").toString().trim();
+  const nombre = (cuerpo.nombre || cuerpo.persona || "").toString().trim();
+  const destino = ((cuerpo.destino || "cuota").toString().trim() || "cuota");
 
   if (!codigo) return respuesta(res, 400, { ok: false, error: "Falta el ingreso que quieres reclamar." });
   if (!nombre) return respuesta(res, 400, { ok: false, error: "Escribe tu nombre para saber quién paga." });
 
   try {
-    const [configF, sinIdF, reclamosF] = await Promise.all([
-      leerFichero("config.json"),
+    const configF = await leerFichero("config.json");
+    if (!configF) return respuesta(res, 500, { ok: false, error: "No encuentro la configuración de la Peña." });
+    const config = JSON.parse(configF.texto);
+
+    const esCuota = normalizar(destino) === "cuota";
+    let miembros = (config.miembros || []).map((m) => m.toString().trim()).filter(Boolean);
+    let nombreDestino = "la cuota del mes";
+
+    if (!esCuota) {
+      const fichaF = await leerFichero(`botes/${destino}.json`);
+      if (!fichaF) return respuesta(res, 400, { ok: false, error: "Ese bote no existe." });
+      const ficha = JSON.parse(fichaF.texto);
+      miembros = (ficha.miembros || []).map((m) => m.toString().trim()).filter(Boolean);
+      nombreDestino = ficha.nombre || destino;
+    }
+
+    const [sinIdF, reclamosF, pagosF] = await Promise.all([
       leerFichero("datos/sin_identificar.csv"),
       leerFichero("datos/reclamos.csv"),
+      leerFichero(esCuota ? "datos/cuotas.csv" : `botes/${destino}.csv`),
     ]);
-    if (!configF) return respuesta(res, 500, { ok: false, error: "No encuentro la configuración de la Peña." });
 
-    const config = JSON.parse(configF.texto);
-    const miembros = config.miembros || [];
-    const destinos = Object.values(config.formulario_reclamo?.destinos || { "Cuota del mes": "cuota" });
-    if (!destinos.includes(destino)) return respuesta(res, 400, { ok: false, error: "Ese destino no existe." });
-
-    const filasSinId = analizarCsv(sinIdF ? sinIdF.texto : "").slice(1);
-    const movimiento = filasSinId.find((f) => (f[0] || "").trim() === codigo);
-    if (!movimiento) {
+    const filasSin = sinIdF ? analizarCsv(sinIdF.texto).slice(1) : [];
+    if (!filasSin.some((f) => (f[0] || "").trim() === codigo)) {
       return respuesta(res, 404, {
         ok: false,
         error: "Ese ingreso ya no está en la lista: o lo ha reclamado alguien, o no existe. Recarga la página.",
       });
     }
 
-    const miembro = buscarMiembro(miembros, nombre);
-    if (!miembro) {
-      return respuesta(res, 400, {
-        ok: false,
-        error: "No encuentro ese nombre en la lista de la Peña. Escríbelo como aparece en el grupo (nombre y apellido si lo tienes).",
-      });
-    }
-
-    const filasReclamos = analizarCsv(reclamosF ? reclamosF.texto : "").slice(1);
+    const filasReclamos = reclamosF ? analizarCsv(reclamosF.texto).slice(1) : [];
     const yaReclamado = filasReclamos.find(
       (f) => (f[0] || "").trim() === codigo && (f[4] || "").trim().toLowerCase() !== "rechazado"
     );
     if (yaReclamado) {
+      const quien = nombrePublico(yaReclamado[2]);
       return respuesta(res, 409, {
         ok: false,
-        error: `Ese ingreso ya lo ha reclamado ${yaReclamado[2] || "otra persona"}. Si crees que es un error, dilo y lo miro.`,
+        error: quien
+          ? `Ese ingreso ya lo ha reclamado ${quien}. Si crees que es un error, dilo y lo miro.`
+          : "Ese ingreso ya lo ha reclamado otra persona. Si crees que es un error, dilo y lo miro.",
       });
+    }
+
+    const miembro = resolverPersona(miembros, nombre);
+    if (!miembro) {
+      return respuesta(res, 400, {
+        ok: false,
+        error: "No encuentro ese nombre en la lista. Escríbelo como aparece en el grupo.",
+      });
+    }
+
+    if (pagosF) {
+      const filas = analizarCsv(pagosF.texto);
+      const cabecera = filas[0] || [];
+      const iP = cabecera.findIndex((c) => normalizar(c) === "persona");
+      const yaEsta = filas.slice(1).some((f) => iP >= 0 && normalizar(f[iP] || "") === normalizar(miembro));
+      if (yaEsta) {
+        return respuesta(res, 409, {
+          ok: false,
+          error: `${nombrePublico(miembro)} ya consta como pagado en ${nombreDestino}. Si no es así, dímelo y lo reviso.`,
+        });
+      }
     }
 
     const yaApuntado = filasReclamos.find(
@@ -86,7 +100,7 @@ export default async function handler(req, res) {
     if (yaApuntado) {
       return respuesta(res, 409, {
         ok: false,
-        error: `${miembro} ya tiene la cuota de este mes apuntada. Si no es así, dímelo y lo reviso.`,
+        error: `${nombrePublico(miembro)} ya tiene un pago reclamado en ${nombreDestino}. Si no es así, dímelo y lo reviso.`,
       });
     }
 
@@ -94,13 +108,13 @@ export default async function handler(req, res) {
     await escribirFichero(
       "datos/reclamos.csv",
       escribirCsv(COLUMNAS_RECLAMOS, nuevas),
-      `Reclamo de ${miembro} sobre ${codigo}`,
+      `Reclamo de ${miembro} sobre ${codigo} (${destino})`,
       reclamosF ? reclamosF.sha : undefined
     );
 
     return respuesta(res, 200, {
       ok: true,
-      mensaje: `Apuntado, ${miembro}. Queda pendiente de que lo mire y lo confirme; el ingreso no se toca hasta entonces.`,
+      mensaje: `Apuntado, ${nombrePublico(miembro)}. Queda pendiente de que lo mire y lo confirme; el ingreso no se toca hasta entonces.`,
     });
   } catch (e) {
     console.error(e);

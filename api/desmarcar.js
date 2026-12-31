@@ -1,4 +1,4 @@
-import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, respuesta } from "../lib/gh.js";
+import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, respuesta, resolverPersona } from "../lib/gh.js";
 
 const CABECERA_MARCAS = ["fecha", "persona", "ambito", "periodo", "nota", "estado"];
 
@@ -33,11 +33,24 @@ export default async function handler(req, res) {
     const i = (clave) => cabecera.findIndex((c) => normalizar(c) === clave);
     const col = (fila, clave) => fila[i(clave)] || "";
 
+    const candidatas = [
+      ...new Set(
+        cuerpoFilas
+          .filter((f) => normalizar(col(f, "estado")) === "sin_confirmar" && normalizar(col(f, "ambito")) === normalizar(ambito))
+          .map((f) => (col(f, "persona") || "").trim())
+          .filter(Boolean)
+      ),
+    ];
+    const persona = resolverPersona(candidatas, nombre);
+
     let indice = -1;
     for (let k = cuerpoFilas.length - 1; k >= 0; k--) {
       const f = cuerpoFilas[k];
       if (
-        normalizar(col(f, "persona")) === normalizar(nombre) &&
+        (persona
+          ? normalizar(col(f, "persona")) === normalizar(persona)
+          : normalizar(col(f, "persona")) === normalizar(nombre) ||
+            normalizar(col(f, "persona")).split(" ")[0] === normalizar(nombre)) &&
         normalizar(col(f, "ambito")) === normalizar(ambito) &&
         (periodo ? (col(f, "periodo") || "").trim() === periodo : true) &&
         normalizar(col(f, "estado")) === "sin_confirmar"
@@ -52,7 +65,7 @@ export default async function handler(req, res) {
     await escribirFichero(
       "datos/marcas.csv",
       escribirCsv(CABECERA_MARCAS, cuerpoFilas),
-      `Aviso retirado: ${nombre} (${ambito}${periodo ? " " + periodo : ""})`,
+      `Aviso retirado: ${persona || nombre} (${ambito}${periodo ? " " + periodo : ""})`,
       marcasF.sha
     );
     return respuesta(res, 200, { ok: true, mensaje: "Aviso retirado. La página dejará de contar esa persona en un minuto." });

@@ -1,5 +1,10 @@
 {
   "rewrites": [
+    { "source": "/", "destination": "/api/pagina?ruta=index" },
+    { "source": "/cuota", "destination": "/api/pagina?ruta=cuota" },
+    { "source": "/ingresos", "destination": "/api/pagina?ruta=ingresos" },
+    { "source": "/botes", "destination": "/api/pagina?ruta=botes" },
+    { "source": "/bote/:slug", "destination": "/api/pagina?ruta=bote/:slug" },
     { "source": "/estado.json", "destination": "/api/estado" }
   ],
   "crons": [

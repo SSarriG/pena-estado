@@ -1,4 +1,4 @@
-import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, respuesta, hoyIso } from "../lib/gh.js";
+import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, respuesta, hoyIso, resolverPersona } from "../lib/gh.js";
 
 const CABECERA_MARCAS = ["fecha", "persona", "ambito", "periodo", "nota", "estado"];
 const CABECERA_CUOTAS = ["mes", "persona", "importe", "fecha_pago", "medio", "nota"];
@@ -11,15 +11,6 @@ async function leerCuerpo(req) {
   } catch {
     return null;
   }
-}
-
-function buscarMiembro(miembros, nombre) {
-  const n = normalizar(nombre);
-  if (!n) return null;
-  const exacto = miembros.find((m) => normalizar(m) === n);
-  if (exacto) return exacto;
-  const porNombre = miembros.filter((m) => normalizar(m).split(" ")[0] === n);
-  return porNombre.length === 1 ? porNombre[0] : null;
 }
 
 function mesActual() {
@@ -51,7 +42,7 @@ export default async function handler(req, res) {
     let fichaBote = null;
 
     if (normalizar(ambito) === "cuota") {
-      persona = buscarMiembro(miembros, nombre);
+      persona = resolverPersona(miembros, nombre);
       if (!persona) {
         return respuesta(res, 400, { ok: false, error: `No encuentro a «${nombre}» entre los miembros. Escríbelo como aparece en la lista.` });
       }
@@ -64,7 +55,7 @@ export default async function handler(req, res) {
       if (!ficha) return respuesta(res, 404, { ok: false, error: "Ese bote no existe." });
       fichaBote = JSON.parse(ficha.texto);
       const delBote = (fichaBote.miembros || []).map((m) => m.toString().trim()).filter(Boolean);
-      persona = buscarMiembro(delBote, nombre);
+      persona = resolverPersona(delBote, nombre);
       if (!persona) {
         return respuesta(res, 400, { ok: false, error: `No encuentro a «${nombre}» en la lista de ese bote.` });
       }
