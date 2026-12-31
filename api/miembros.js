@@ -59,7 +59,8 @@ export default async function handler(req, res) {
       return respuesta(res, 400, { ok: false, error: "Esa acción de avisos no existe." });
     } catch (e) {
       console.error("Push:", e);
-      return respuesta(res, 400, { ok: false, error: e.message || "No he podido con los avisos." });
+      const codigo = e.codigo === 502 ? 502 : 400;
+      return respuesta(res, codigo, { ok: false, error: e.message || "No he podido con los avisos." });
     }
   }
 
@@ -115,15 +116,23 @@ export default async function handler(req, res) {
     const salen = antes.filter((m) => !miembros.includes(m));
 
     // A quien entra se le avisa al móvil (nunca a quien hace el cambio).
-    const total = Object.values(ficha.paga || {}).reduce((s, v) => s + (typeof v === "number" ? v : 0), 0);
-    const suParte = (n) => {
-      const p = ficha.paga && ficha.paga[n];
-      if (typeof p !== "number" || !total) return null;
-      return p;
-    };
+    // Lo que le toca se lee del motor, que ya sabe si el peso es «doble», «mitad» o euros.
+    let toca = {};
+    try {
+      const r = await fetch(`${process.env.WEB_BASE || "https://pena-estado.vercel.app"}/api/estado`, {
+        headers: { "Cache-Control": "no-cache" },
+      });
+      if (r.ok) {
+        const d = await r.json();
+        const b = (d.botes || []).find((x) => x.id === bote);
+        for (const det of (b && b.miembros_detalle) || []) toca[normalizar(det.nombre)] = Number(det.toca);
+      }
+    } catch (e) {
+      console.error("Aviso de bote sin importe:", e.message);
+    }
     for (const n of entran) {
       if (normalizar(n) === normalizar(quien)) continue;
-      const cuota = suParte(n);
+      const cuota = Number.isFinite(toca[normalizar(n)]) && toca[normalizar(n)] > 0 ? toca[normalizar(n)] : null;
       await avisar("bote", n, {
         titulo: `Te han metido en ${ficha.nombre || bote}`,
         cuerpo: cuota ? `Te tocan ${new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(cuota)}.` : "Mira lo que te toca.",

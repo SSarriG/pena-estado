@@ -20,12 +20,16 @@ async function recordatorios(d) {
       deudas[persona] = deudas[persona] ? [...deudas[persona], texto] : [texto];
     };
 
+    // Quien ya ha dicho que ha pagado (aviso sin confirmar) NO recibe recordatorio: está pendiente del banco, no suyo.
+    const avisados = new Set();
     const mes = d.mes || {};
     for (const m of d.miembros || []) {
+      if (["avisado", "avisado_vencido"].includes(m.estado)) avisados.add(normalizar(m.nombre));
       if (m.estado !== "pagado" && Number(m.debe) > 0) sumar(m.nombre, `la cuota de ${mes.etiqueta || "este mes"} (${eur(m.debe)})`);
     }
     for (const b of d.botes || []) {
       if (b.cerrado) continue;
+      for (const n of [...(b.avisados || []), ...(b.avisados_vencidos || [])]) avisados.add(normalizar(n));
       for (const detalle of b.miembros_detalle || []) {
         if (!detalle.pagado && Number(detalle.debe) > 0) sumar(detalle.nombre, `${b.nombre} (${eur(detalle.debe)})`);
       }
@@ -48,6 +52,7 @@ async function recordatorios(d) {
     for (const [persona, cosas] of Object.entries(deudas)) {
       const prefs = preferenciasDe(datos, persona);
       if (!prefs.recordatorio) continue;
+      if (avisados.has(normalizar(persona))) continue;
       const ultimo = datos.enviado[`recordatorio:${normalizar(persona)}`];
       const dias = prefs.recordatorio_dias;
       if (ultimo && (hoy - new Date(ultimo).getTime()) / 86400000 < dias) continue;
