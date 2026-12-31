@@ -84,9 +84,11 @@ async function apuntarDevolucion(cuerpo, res) {
       importe: Number(String(r[col("importe")] ?? "").replace(",", ".")) || 0,
       puesto_por: (r[col("pagado_por")] || "").trim(),
     });
-    if (!antes && idPedido && col("fecha") >= 0) {
-      const encontrada = tabla.slice(1).find((r) => idDeGasto(filaDeGasto(r)) === idPedido);
-      if (encontrada) antes = filaDeGasto(encontrada);
+    if (!antes && idPedido) {
+      // Si me mandan el id de un gasto y no lo encuentro, no apunto nada: mejor eso que una devolución suelta.
+      const encontrada = col("fecha") >= 0 ? tabla.slice(1).find((r) => idDeGasto(filaDeGasto(r)) === idPedido) : null;
+      if (!encontrada) return respuesta(res, 409, { ok: false, error: "Ese gasto ya no está. Recarga la página y mira cómo está." });
+      antes = filaDeGasto(encontrada);
     }
     const clave = antes ? claveGasto(antes) : "";
     if (clave) {
