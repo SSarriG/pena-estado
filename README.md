@@ -2,9 +2,8 @@
 
 Página pública con quién ha pagado la cuota del mes, el saldo de la cuenta y los botes de eventos.
 
-- Las páginas (`index.html`, `cuota/`, `ingresos/`, `botes/` y `bote/<nombre>/`) las genera el repo privado de tesorería (`SSarriG/tesoreria-pena`) con `scripts/estado.py` y se copian aquí desde su carpeta `web/`. No se editan a mano, y llevan los datos dentro: para actualizar la web hay que volver a copiarlas.
-- `estado.json`: lo genera el mismo script y se copia aquí.
-- `api/` y `lib/`: las funciones que usa la página.
+- Las páginas no están en este repo. `/api/pagina` las lee del repo privado de tesorería (`SSarriG/tesoreria-pena`, carpeta `web/`) y las sirve. No subas aquí HTML ni `estado.json`: un fichero suelto tapa la ruta y enseña una copia vieja.
+- `api/` y `lib/`: las funciones que usan la página y el bot.
 
 Solo se publican nombres de pila con la inicial del apellido, estado de pago y saldo. Nunca importes por persona ni movimientos.
 
