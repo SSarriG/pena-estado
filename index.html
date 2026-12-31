@@ -39,6 +39,13 @@
   .cerrado { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--suave); border:1px solid var(--linea); border-radius:999px; padding:2px 8px; }
   footer { font-size:12px; color:var(--suave); text-align:center; line-height:1.6; }
   .error { color:var(--no); font-size:14px; }
+  .explica { font-size:14px; color:var(--suave); margin:0 0 12px; }
+  .sinid { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-top:1px solid var(--linea); }
+  .sinid:first-child { border-top:0; padding-top:0; }
+  .sinid .dato { font-size:14px; }
+  .sinid .dato strong { font-size:17px; display:block; font-weight:600; }
+  .sinid a { font-size:14px; text-decoration:none; border:1px solid var(--ok); color:var(--ok); padding:7px 12px; border-radius:999px; white-space:nowrap; }
+  .sinid a:hover { background:var(--ok); color:#fff; }
 </style>
 </head>
 <body>
@@ -60,6 +67,12 @@
       <div>Han pagado<strong id="cuantos">—</strong></div>
     </div>
     <ul class="personas" id="personas"></ul>
+  </section>
+
+  <section id="seccion-sinid" hidden>
+    <h2>Ingresos sin identificar</h2>
+    <p class="explica">Ha entrado dinero y todavía no sabemos de quién es. Si es tuyo, dímelo aquí y queda apuntado.</p>
+    <div id="sinid"></div>
   </section>
 
   <section id="seccion-botes" hidden>
@@ -109,6 +122,22 @@ function pintar(d) {
     li.textContent = (p.estado === 'pagado' ? '✓ ' : '· ') + p.nombre;
     lista.appendChild(li);
   });
+
+  const sinid = d.sin_identificar || [];
+  if (sinid.length) {
+    document.getElementById('seccion-sinid').hidden = false;
+    const caja = document.getElementById('sinid');
+    caja.innerHTML = '';
+    sinid.forEach(m => {
+      const div = document.createElement('div');
+      div.className = 'sinid';
+      const fecha = m.fecha.split('-').reverse().join('/');
+      const hora = m.hora ? ' a las ' + m.hora : '';
+      div.innerHTML = '<div class="dato"><strong>' + eur(m.importe) + '</strong>' + fecha + hora + '</div>' +
+        (m.reclamar ? '<a href="' + m.reclamar + '" target="_blank" rel="noopener">Es mío</a>' : '');
+      caja.appendChild(div);
+    });
+  }
 
   const botes = d.botes || [];
   if (botes.length) {
