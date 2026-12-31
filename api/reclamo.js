@@ -13,7 +13,8 @@ async function ignorar(res, accion, codigo, entrada) {
   const filas = ignoradosF ? analizarCsv(ignoradosF.texto).slice(1) : [];
   const esta = filas.some((f) => f[0] === codigo);
   if (accion === "ignorar") {
-    if (esta) return respuesta(res, 409, { ok: false, error: "Ya estaba ignorado." });
+    // Si ya estaba ignorado, no es un error: se queda como está y se dice.
+    if (esta) return respuesta(res, 200, { ok: true, mensaje: "Ese ingreso ya estaba ignorado; se queda abajo, en Ignorados." });
     if (!sinF || !analizarCsv(sinF.texto).slice(1).some((f) => (f[0] || "").trim() === codigo)) return respuesta(res, 404, { ok: false, error: "Ese ingreso ya no está en la lista. Recarga la página." });
     if (reclamosF && analizarCsv(reclamosF.texto).slice(1).some((f) => (f[0] || "").trim() === codigo && (f[4] || "").trim().toLowerCase() !== "rechazado")) {
       return respuesta(res, 409, { ok: false, error: "Alguien acaba de decir que es suyo. Mientras se revisa no se puede ignorar." });
@@ -190,13 +191,29 @@ export default async function handler(req, res) {
       });
     }
 
-    const yaApuntado = !esOtro && filasReclamos.find(
+    // Se pueden reclamar varios ingresos para el mismo bote o el mismo mes mientras siga debiendo.
+    // Lo que no vale es reclamar de más: lo ya reclamado (sin rechazar) más este ingreso no puede pasar de lo que le falta.
+    const importeDeCodigo = (c) => {
+      const fila = filasSin.find((x) => (x[0] || "").trim() === (c || "").trim());
+      return fila ? Number(String(fila[3] ?? "").replace(",", ".")) || 0 : 0;
+    };
+    const pendienteSuyo = filasReclamos
+      .filter((f) => normalizar(f[2]) === normalizar(miembro) && (f[3] || "").trim() === destino
+        && (f[4] || "").trim().toLowerCase() === "recibido")
+      .reduce((s, f) => s + importeDeCodigo(f[0]), 0);
+    if (leFalta !== null && pendienteSuyo + importeIngreso > leFalta + 1) {
+      return respuesta(res, 409, {
+        ok: false,
+        error: `${nombrePublico(miembro)} ya tiene ${pendienteSuyo.toFixed(2)} reclamados en ${nombreDestino} y le faltan ${leFalta.toFixed(2)}.`,
+        candidato,
+      });
+    }
+    if (leFalta === null && !esOtro && filasReclamos.some(
       (f) =>
         normalizar(f[2]) === normalizar(miembro) &&
         (f[3] || "").trim() === destino &&
         (f[4] || "").trim().toLowerCase() !== "rechazado"
-    );
-    if (yaApuntado) {
+    )) {
       return respuesta(res, 409, {
         ok: false,
         error: `${nombrePublico(miembro)} ya tiene un pago reclamado en ${nombreDestino}. Si no es así, dímelo y lo reviso.`,
