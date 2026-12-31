@@ -143,14 +143,17 @@ export default async function handler(req, res) {
 
     // Cuánto ha entrado y cuánto le toca: la diferencia se apunta para que se vea en el historial.
     // Margen de 1 € para redondeos; fuera de ahí, la guardia pide confirmación.
-    let nota = "";
+    let importeIngreso = 0;
+    let leToca = null;
+    let diferencia = null;
+    let encaja = null;
+    let sugerencia = null;
     try {
       const estadoF = await leerFichero("estado.json");
       if (estadoF) {
         const est = JSON.parse(estadoF.texto);
         const fila = filasSin.find((f) => (f[0] || "").trim() === codigo) || [];
-        const importeIngreso = Number(String(fila[3] ?? "").replace(",", ".")) || 0;
-        let leToca = null;
+        importeIngreso = Number(String(fila[3] ?? "").replace(",", ".")) || 0;
         if (esCuota) {
           const m = (est.miembros || []).find((x) => normalizar(x.nombre) === normalizar(miembro));
           if (m) leToca = Number(m.debe) || 0;
@@ -159,16 +162,38 @@ export default async function handler(req, res) {
           const d = b && (b.miembros_detalle || []).find((x) => normalizar(x.nombre) === normalizar(miembro));
           if (d) leToca = Number(d.debe) || 0;
         }
-        if (leToca !== null && Math.abs(importeIngreso - leToca) > 0.005) {
-          const dif = Math.round((importeIngreso - leToca) * 100) / 100;
-          nota = Math.abs(dif) <= 1
-            ? `encaja con margen: pagó ${importeIngreso.toFixed(2)} y le tocan ${leToca.toFixed(2)}, ${Math.abs(dif).toFixed(2)} a favor ${dif > 0 ? "del bote" : "suyo"}`
-            : `no cuadra: pagó ${importeIngreso.toFixed(2)} y le tocan ${leToca.toFixed(2)}, ${Math.abs(dif).toFixed(2)} de ${dif > 0 ? "más" : "menos"}`;
+        if (leToca !== null) {
+          diferencia = Math.round((importeIngreso - leToca) * 100) / 100;
+          encaja = Math.abs(diferencia) <= 1;
+          // Si el ingreso que ha cogido no encaja, se le ofrece el más cercano que sí.
+          if (!encaja) {
+            const yaCogidos = new Set(filasReclamos
+              .filter((f) => (f[4] || "").trim().toLowerCase() !== "rechazado")
+              .map((f) => (f[0] || "").trim()));
+            const cercanos = filasSin
+              .filter((f) => (f[0] || "").trim() !== codigo && !yaCogidos.has((f[0] || "").trim()))
+              .map((f) => ({
+                codigo: (f[0] || "").trim(),
+                importe: Number(String(f[3] ?? "").replace(",", ".")) || 0,
+              }))
+              .map((x) => ({ ...x, diferencia: Math.round((x.importe - leToca) * 100) / 100 }))
+              .filter((x) => Math.abs(x.diferencia) <= 1)
+              .sort((a, b) => Math.abs(a.diferencia) - Math.abs(b.diferencia));
+            if (cercanos.length) sugerencia = cercanos[0];
+          }
         }
       }
     } catch (e) {
       console.error("No he podido comparar el importe del reclamo:", e.message);
     }
+
+    let nota = "";
+    if (leToca !== null && diferencia !== null && Math.abs(diferencia) > 0.005) {
+      nota = encaja
+        ? `encaja con margen: pagó ${importeIngreso.toFixed(2)} y le tocan ${leToca.toFixed(2)}, ${Math.abs(diferencia).toFixed(2)} a favor ${diferencia > 0 ? "del bote" : "suyo"}`
+        : `no cuadra: pagó ${importeIngreso.toFixed(2)} y le tocan ${leToca.toFixed(2)}, ${Math.abs(diferencia).toFixed(2)} de ${diferencia > 0 ? "más" : "menos"}`;
+    }
+    if (sugerencia) nota = [nota, `quizá sea el ingreso de ${sugerencia.importe.toFixed(2)}`].filter(Boolean).join(". ");
 
     const nuevas = [...filasReclamos, [codigo, hoyIso(), miembro, destino, "recibido",
       [esOtro ? `dice que es para: ${paraQue}` : "", nota].filter(Boolean).join(". ")]];
@@ -182,6 +207,17 @@ export default async function handler(req, res) {
     return respuesta(res, 200, {
       ok: true,
       mensaje: `Apuntado, ${nombrePublico(miembro)}. Queda pendiente de que lo mire y lo confirme; el ingreso no se toca hasta entonces.`,
+      // Para que la web pueda enseñar "¿es este de 21,00? te tocan 20,89, sobran 0,11".
+      candidato: {
+        codigo,
+        persona: miembro,
+        importe: importeIngreso,
+        le_toca: leToca,
+        diferencia,
+        encaja,
+        margen: 1,
+        sugerencia,
+      },
     });
   } catch (e) {
     console.error(e);
