@@ -84,7 +84,8 @@ async function apuntarAviso(chatId, persona, bote) {
     body: JSON.stringify({ persona, ambito: bote || "cuota" }),
   });
   const d = await r.json().catch(() => ({}));
-  if (r.ok) return `Apuntado: <b>${d.estado === "avisado" ? "avisado" : "ok"}</b>. ${d.mensaje || ""}`;
+  const enlace = bote ? `\n\nCómo va: ${BASE}/bote/${bote}` : `\n\nCómo va la cuota: ${BASE}/cuota`;
+  if (r.ok) return `Apuntado: <b>${d.estado === "avisado" ? "avisado" : "ok"}</b>. ${d.mensaje || ""}${enlace}`;
   return `No lo he podido apuntar: ${d.error || r.status}`;
 }
 
