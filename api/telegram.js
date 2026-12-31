@@ -337,6 +337,30 @@ export default async function handler(req, res) {
       return respuesta(res, 200, { ok: true });
     }
 
+    if (intencion.accion === "pago_en_mano") {
+      const persona = (intencion.persona || "").toString().trim();
+      const importe = intencion.importe === null || intencion.importe === undefined ? null : Number(intencion.importe);
+      if (!persona || !Number.isFinite(importe) || importe <= 0) {
+        await guardarContexto(chatId, {
+          pregunta: "¿Quién te ha pagado y cuánto, en mano?",
+          intencion: { persona: persona || null, importe: Number.isFinite(importe) ? importe : null, bote: intencion.bote || null },
+          texto_original: texto.slice(0, 200),
+        }).catch(() => {});
+        await enviar(chatId, "¿Quién te ha pagado y cuánto, en mano?");
+        return respuesta(res, 200, { ok: true });
+      }
+      const bote = (intencion.bote || "").toString().trim().toLowerCase().replace(/\s+/g, "-") || null;
+      const quienRecibe = (mensaje.from && mensaje.from.first_name) || "Telegram";
+      const r = await fetch(`${BASE}/api/mano`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ persona, importe, bote, recibido_por: quienRecibe }),
+      });
+      const d = await r.json().catch(() => ({}));
+      await enviar(chatId, r.ok ? `${d.mensaje}\n\n${bote ? BASE + "/bote/" + bote : BASE + "/cuota"}` : `No he podido apuntarlo: ${d.error || r.status}`);
+      return respuesta(res, 200, { ok: true });
+    }
+
     if (intencion.accion === "aviso_pago") {
       const persona = (intencion.persona || "").toString().trim();
       if (!persona) {
