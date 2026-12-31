@@ -1,4 +1,5 @@
 import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, hoyIso, respuesta, nombrePublico, resolverPersona, cargarAlias } from "../lib/gh.js";
+import { avisar } from "../lib/push.js";
 
 const COLUMNAS_RECLAMOS = ["codigo", "fecha_reclamo", "persona", "destino", "estado", "motivo"];
 
@@ -194,6 +195,20 @@ async function categorizar(res, cuerpo) {
         aplicadas.push({ para: miembro, importe: parte.importe, destino: idBote, nuevo: true });
       }
     }
+  }
+
+  // Pago confirmado: el dinero ha llegado al banco y ya está aplicado. Se avisa al móvil de cada persona.
+  const esCuota = categoria === "cuota";
+  for (const a of aplicadas) {
+    await avisar("pago", a.para, {
+      titulo: "Pago confirmado",
+      cuerpo: esCuota
+        ? `${a.importe.toFixed(2).replace(".", ",")} € de la cuota de ${a.destino}.`
+        : `${a.importe.toFixed(2).replace(".", ",")} € en ${a.destino}.`,
+      url: esCuota ? "/cuota" : `/bote/${a.destino}`,
+      etiqueta: esCuota ? "pago-cuota" : `pago-${a.destino}`,
+      tipo: "pago",
+    }).catch((e) => console.error("Push:", e.message));
   }
 
   const sobran = Math.round((importe - suma) * 100) / 100;
