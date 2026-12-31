@@ -1,5 +1,5 @@
 import { respuesta } from "../lib/gh.js";
-import { enviar, chatPermitido, chatsPermitidos, descargarFichero, hayToken } from "../lib/telegram.js";
+import { enviar, chatPermitido, chatsPermitidos, descargarFichero, hayToken, configTelegram } from "../lib/telegram.js";
 import { entender, hayModelo } from "../lib/entender.js";
 
 const BASE = process.env.WEB_BASE || "https://pena-estado.vercel.app";
@@ -134,8 +134,12 @@ async function recibirFoto(chatId, mensaje) {
 export default async function handler(req, res) {
   if (req.method !== "POST") return respuesta(res, 405, { ok: false, error: "Solo POST" });
 
-  const secreto = process.env.TELEGRAM_SECRET;
-  if (secreto && req.headers["x-telegram-bot-api-secret-token"] !== secreto) {
+  const cfg = (await configTelegram()) || {};
+  const secreto = process.env.TELEGRAM_SECRET || cfg.secreto || "";
+  if (!secreto) {
+    return respuesta(res, 500, { ok: false, error: "El webhook no tiene secreto configurado." });
+  }
+  if (req.headers["x-telegram-bot-api-secret-token"] !== secreto) {
     return respuesta(res, 401, { ok: false, error: "No" });
   }
   if (!hayToken()) return respuesta(res, 500, { ok: false, error: "Falta el token del bot." });

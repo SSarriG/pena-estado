@@ -1,4 +1,4 @@
-import { leerFichero, escribirFichero, normalizar, respuesta, hoyIso } from "../lib/gh.js";
+import { leerFichero, escribirFichero, normalizar, respuesta, hoyIso, resolverPersona } from "../lib/gh.js";
 
 async function leerCuerpo(req) {
   const trozos = [];
@@ -24,9 +24,14 @@ export default async function handler(req, res) {
   const quien = (cuerpo.persona || "").toString().trim();
   const fecha = (cuerpo.fecha || "").toString().trim();
   const nota = (cuerpo.nota || "").toString().trim().slice(0, 200);
-  const miembros = (Array.isArray(cuerpo.miembros) ? cuerpo.miembros : [])
-    .map((m) => m.toString().trim())
-    .filter(Boolean);
+  const configF = await leerFichero("config.json");
+  const canonicos = configF ? JSON.parse(configF.texto).miembros || [] : [];
+  const miembros = [...new Set(
+    (Array.isArray(cuerpo.miembros) ? cuerpo.miembros : [])
+      .map((m) => m.toString().trim())
+      .filter(Boolean)
+      .map((m) => resolverPersona(canonicos, m) || m)
+  )];
   const coste = cuerpo.coste_total === "" || cuerpo.coste_total === undefined || cuerpo.coste_total === null
     ? null
     : Number(String(cuerpo.coste_total).replace(",", "."));

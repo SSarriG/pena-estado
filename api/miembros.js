@@ -1,4 +1,4 @@
-import { leerFichero, escribirFichero, respuesta } from "../lib/gh.js";
+import { leerFichero, escribirFichero, respuesta, resolverPersona } from "../lib/gh.js";
 
 async function leerCuerpo(req) {
   const trozos = [];
@@ -24,7 +24,11 @@ export default async function handler(req, res) {
   if (!quien) return respuesta(res, 400, { ok: false, error: "Escribe tu nombre para saber quién lo cambia." });
   if (!lista) return respuesta(res, 400, { ok: false, error: "Falta la lista de quién entra." });
 
-  const miembros = [...new Set(lista.map((m) => m.toString().trim()).filter(Boolean))];
+  const configF = await leerFichero("config.json");
+  const canonicos = configF ? JSON.parse(configF.texto).miembros || [] : [];
+  const miembros = [...new Set(
+    lista.map((m) => m.toString().trim()).filter(Boolean).map((m) => resolverPersona(canonicos, m) || m)
+  )];
   if (!miembros.length) return respuesta(res, 400, { ok: false, error: "El bote no puede quedarse sin gente." });
 
   try {
