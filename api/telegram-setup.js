@@ -60,6 +60,17 @@ export default async function handler(req, res) {
       modelo_configurado: hayModelo(),
       clave_largo: (process.env.GROQ_API_KEY || "").length,
       clave_forma: /^gsk_[A-Za-z0-9]{20,}$/.test(process.env.GROQ_API_KEY || ""),
+      modelos: await (async () => {
+        try {
+          const r = await fetch("https://api.groq.com/openai/v1/models", {
+            headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY || ""}` },
+          });
+          const d = await r.json();
+          return (d.data || []).map((m) => m.id);
+        } catch {
+          return [];
+        }
+      })(),
       prueba: frase ? { frase, salida: prueba, error: ultimoError } : null,
       config: cfg,
     });
