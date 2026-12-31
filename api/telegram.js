@@ -1,6 +1,6 @@
 import { analizarCsv, leerFichero, normalizar, resolverPersona, respuesta } from "../lib/gh.js";
 import { enviar, chatPermitido, chatsPermitidos, descargarFichero, hayToken, configTelegram, leerContexto, guardarContexto, borrarContexto } from "../lib/telegram.js";
-import { entender, hayModelo } from "../lib/entender.js";
+import { entender, hayModelo, ultimoError } from "../lib/entender.js";
 import { apuntarContexto, contextoParaElModelo } from "../lib/contexto.js";
 
 const BASE = process.env.WEB_BASE || "https://pena-estado.vercel.app";
@@ -235,6 +235,7 @@ export default async function handler(req, res) {
   // Modo simulado (para probar sin mandar nada al grupo): las respuestas se devuelven en la respuesta HTTP.
   const simulado = Boolean(update.simulado);
   const salida = [];
+  let intencionVista = null;
   const enviarA = async (destino, texto, opciones) => {
     if (simulado) {
       salida.push(String(texto));
@@ -242,7 +243,8 @@ export default async function handler(req, res) {
     }
     return enviar(destino, texto, opciones);
   };
-  const responder = (r, codigo, datos) => respuesta(r, codigo, simulado ? { ...datos, simulado: true, respuestas: salida } : datos);
+  const responder = (r, codigo, datos) =>
+    respuesta(res, codigo, simulado ? { ...datos, simulado: true, respuestas: salida, intencion: intencionVista, errorModelo: ultimoError } : datos);
 
   // Primer arranque: si todavía no hay chat configurado, solo devuelvo el id para poder fijarlo.
   if ((await chatsPermitidos()).length === 0) {
@@ -315,6 +317,7 @@ export default async function handler(req, res) {
             : {}),
         })
       : null;
+    intencionVista = intencion;
     const previa = (pendiente && pendiente.intencion) || {};
     // La respuesta suele venir sin los datos: se completan con los de la pregunta, si habla de la misma persona.
     if (intencion && pendiente && (!intencion.persona || normalizar(intencion.persona) === normalizar(previa.persona))) {
