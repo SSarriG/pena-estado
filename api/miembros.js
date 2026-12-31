@@ -1,4 +1,5 @@
 import { leerFichero, escribirFichero, respuesta, resolverPersona, cargarAlias } from "../lib/gh.js";
+import { clavePublica, suscribir, darDeBaja, guardarPreferencias, leerPush, preferenciasDe, dispositivosDe, avisar } from "../lib/push.js";
 
 async function leerCuerpo(req) {
   const trozos = [];
@@ -22,6 +23,45 @@ export default async function handler(req, res) {
   const lista = Array.isArray(cuerpo.miembros) ? cuerpo.miembros : null;
   const accion = (cuerpo.accion || "").toString().trim().toLowerCase();
   const uno = (cuerpo.nombre || cuerpo.agregado || "").toString().trim();
+
+  // Notificaciones push de la app: aquí mismo, para no pasar de las 12 funciones.
+  if (accion.startsWith("push_")) {
+    const persona = quien;
+    try {
+      if (accion === "push_clave") {
+        if (!clavePublica()) return respuesta(res, 503, { ok: false, error: "Los avisos todavía no están encendidos." });
+        return respuesta(res, 200, { ok: true, clave: clavePublica() });
+      }
+      if (!persona) return respuesta(res, 400, { ok: false, error: "Dime quién eres para los avisos." });
+      if (accion === "push_suscribir") {
+        const r = await suscribir(persona, cuerpo.suscripcion, cuerpo.navegador);
+        return respuesta(res, 200, { ok: true, persona, dispositivos: r.dispositivos });
+      }
+      if (accion === "push_baja") {
+        const r = await darDeBaja(persona, (cuerpo.endpoint || "").toString());
+        return respuesta(res, 200, { ok: true, persona, quitados: r.quitados });
+      }
+      if (accion === "push_preferencias") {
+        const prefs = await guardarPreferencias(persona, cuerpo.preferencias);
+        return respuesta(res, 200, { ok: true, persona, preferencias: prefs });
+      }
+      if (accion === "push_estado") {
+        const { datos } = await leerPush();
+        const prefs = preferenciasDe(datos, persona);
+        return respuesta(res, 200, {
+          ok: true,
+          persona,
+          dispositivos: dispositivosDe(datos, persona).length,
+          preferencias: prefs,
+          avisos: ["bote", "pago", "recordatorio"].filter((x) => prefs[x]),
+        });
+      }
+      return respuesta(res, 400, { ok: false, error: "Esa acción de avisos no existe." });
+    } catch (e) {
+      console.error("Push:", e);
+      return respuesta(res, 400, { ok: false, error: e.message || "No he podido con los avisos." });
+    }
+  }
 
   if (!bote) return respuesta(res, 400, { ok: false, error: "Dime de qué bote es la lista." });
   if (!quien) return respuesta(res, 400, { ok: false, error: "Escribe tu nombre para saber quién lo cambia." });
@@ -73,6 +113,25 @@ export default async function handler(req, res) {
 
     const entran = miembros.filter((m) => !antes.includes(m));
     const salen = antes.filter((m) => !miembros.includes(m));
+
+    // A quien entra se le avisa al móvil (nunca a quien hace el cambio).
+    const total = Object.values(ficha.paga || {}).reduce((s, v) => s + (typeof v === "number" ? v : 0), 0);
+    const suParte = (n) => {
+      const p = ficha.paga && ficha.paga[n];
+      if (typeof p !== "number" || !total) return null;
+      return p;
+    };
+    for (const n of entran) {
+      if (normalizar(n) === normalizar(quien)) continue;
+      const cuota = suParte(n);
+      await avisar("bote", n, {
+        titulo: `Te han metido en ${ficha.nombre || bote}`,
+        cuerpo: cuota ? `Te tocan ${new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(cuota)}.` : "Mira lo que te toca.",
+        url: `/bote/${bote}`,
+        etiqueta: `bote-${bote}`,
+        tipo: "bote",
+      }).catch((e) => console.error("Push:", e.message));
+    }
     const partes = [];
     if (entran.length) partes.push(`entran ${entran.join(", ")}`);
     if (salen.length) partes.push(`salen ${salen.join(", ")}`);

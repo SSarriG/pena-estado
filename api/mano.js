@@ -1,4 +1,5 @@
 import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, respuesta, hoyIso, resolverPersona, cargarAlias } from "../lib/gh.js";
+import { avisar } from "../lib/push.js";
 
 const CABECERA_CUOTAS = ["mes", "persona", "importe", "fecha_pago", "medio", "nota"];
 const CABECERA_PAGOS = ["fecha", "persona", "importe", "medio", "recibido_por", "nota"];
@@ -61,6 +62,13 @@ export default async function handler(req, res) {
       const cuerpoFilas = filas[0] && filas[0].length >= 6 ? filas.slice(1) : [];
       cuerpoFilas.push([periodo, persona, importe.toFixed(2), hoyIso(), "mano", `en mano, lo recibió ${recibido}`]);
       await escribirFichero("datos/cuotas.csv", escribirCsv(CABECERA_CUOTAS, cuerpoFilas), `Pago en mano: ${persona} ${importe.toFixed(2)} EUR (${periodo})`, f ? f.sha : undefined);
+      await avisar("pago", persona, {
+        titulo: "Pago confirmado",
+        cuerpo: `${importe.toFixed(2).replace(".", ",")} € de la cuota de ${periodo}.`,
+        url: "/cuota",
+        etiqueta: "pago-cuota",
+        tipo: "pago",
+      }).catch((e) => console.error("Push:", e.message));
       return respuesta(res, 200, {
         ok: true,
         mensaje: `Apuntado: ${persona}, ${importe.toFixed(2).replace(".", ",")} € de ${periodo}, en mano (lo recibió ${recibido}).`,
@@ -80,6 +88,13 @@ export default async function handler(req, res) {
     const cuerpoFilas = filas[0] && filas[0].length >= 4 ? filas.slice(1) : [];
     cuerpoFilas.push([hoyIso(), persona, importe.toFixed(2), "mano", recibido, ""]);
     await escribirFichero(`botes/${bote}.csv`, escribirCsv(CABECERA_PAGOS, cuerpoFilas), `Pago en mano en ${ficha.nombre || bote}: ${persona} ${importe.toFixed(2)} EUR`, p ? p.sha : undefined);
+    await avisar("pago", persona, {
+      titulo: "Pago confirmado",
+      cuerpo: `${importe.toFixed(2).replace(".", ",")} € en ${ficha.nombre || bote}.`,
+      url: `/bote/${bote}`,
+      etiqueta: `pago-${bote}`,
+      tipo: "pago",
+    }).catch((e) => console.error("Push:", e.message));
     return respuesta(res, 200, {
       ok: true,
       mensaje: `Apuntado: ${persona}, ${importe.toFixed(2).replace(".", ",")} € en mano en ${ficha.nombre || bote} (lo recibió ${recibido}).`,

@@ -1,10 +1,58 @@
 import { respuesta } from "../lib/gh.js";
 import { avisarGrupo } from "../lib/telegram.js";
+import { leerPush, preferenciasDe, avisar, guardarPush } from "../lib/push.js";
 
 const BASE = process.env.WEB_BASE || "https://pena-estado.vercel.app";
 
 function eur(n) {
   return new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(n ?? 0);
+}
+
+/** A quién le toca recordatorio hoy por el móvil, y de qué. */
+async function recordatorios(d) {
+  try {
+    const { datos, sha } = await leerPush();
+    if (!datos.suscripciones.length) return { enviados: 0, motivo: "sin dispositivos" };
+    const hoy = Date.now();
+    const deudas = {};
+    const sumar = (persona, texto) => {
+      if (!persona) return;
+      deudas[persona] = deudas[persona] ? [...deudas[persona], texto] : [texto];
+    };
+
+    const mes = d.mes || {};
+    for (const m of d.miembros || []) {
+      if (m.estado !== "pagado" && Number(m.debe) > 0) sumar(m.nombre, `la cuota de ${mes.etiqueta || "este mes"} (${eur(m.debe)})`);
+    }
+    for (const b of d.botes || []) {
+      if (b.cerrado) continue;
+      for (const detalle of b.miembros_detalle || []) {
+        if (!detalle.pagado && Number(detalle.debe) > 0) sumar(detalle.nombre, `${b.nombre} (${eur(detalle.debe)})`);
+      }
+    }
+
+    let enviados = 0;
+    for (const [persona, cosas] of Object.entries(deudas)) {
+      const prefs = preferenciasDe(datos, persona);
+      if (!prefs.recordatorio) continue;
+      const ultimo = datos.enviado[`recordatorio:${persona.toLowerCase()}`];
+      const dias = prefs.recordatorio_dias;
+      if (ultimo && (hoy - new Date(ultimo).getTime()) / 86400000 < dias) continue;
+      const r = await avisar("recordatorio", persona, {
+        titulo: "Te queda algo por pagar",
+        cuerpo: `Te falta ${cosas.join(" y ")}.`,
+        url: "/cuota",
+        etiqueta: "recordatorio",
+        tipo: "recordatorio",
+        urgencia: "low",
+      });
+      if (r.enviados) enviados++;
+    }
+    return { enviados };
+  } catch (e) {
+    console.error("Recordatorios:", e.message);
+    return { enviados: 0, error: e.message };
+  }
 }
 
 export default async function handler(req, res) {
@@ -22,7 +70,13 @@ export default async function handler(req, res) {
     const miembros = d.miembros || [];
     const faltan = miembros.filter((m) => m.estado !== "pagado");
 
-    if (!faltan.length) return respuesta(res, 200, { ok: true, enviado: false, motivo: "no falta nadie" });
+    // Avisos al móvil: recordatorio a quien aún debe, cada X días según sus preferencias.
+    // Va aparte del aviso al grupo: el del grupo sigue saliendo los días 10 y 20.
+    const dia = new Date().getUTCDate();
+    const push = await recordatorios(d);
+
+    if (!faltan.length) return respuesta(res, 200, { ok: true, enviado: false, motivo: "no falta nadie", push });
+    if (dia !== 10 && dia !== 20) return respuesta(res, 200, { ok: true, enviado: false, motivo: `hoy es ${dia}; el aviso al grupo sale los días 10 y 20`, push });
 
     const lineas = [
       `<b>Cuota de ${mes.etiqueta || ""}</b>`,
