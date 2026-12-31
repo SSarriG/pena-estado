@@ -22,7 +22,7 @@ export default async function handler(req, res) {
     if (String(activar) === "1" || activar === true) {
       const chatId = (cuerpo.chat || req.query.chat || cfg.chat_id || "").toString().trim();
       if (!chatId) return respuesta(res, 400, { ok: false, error: "Falta el chat." });
-      const secreto = process.env.TELEGRAM_SECRET || "pena" + CLAVE.slice(0, 8);
+      const secreto = process.env.TELEGRAM_SECRET || (globalThis.crypto && globalThis.crypto.randomUUID ? globalThis.crypto.randomUUID().replace(/-/g, "") : "pena" + Date.now().toString(36));
       const url = `https://pena-estado.vercel.app/api/telegram`;
       const r = await (await fetch(`${API}/bot${token}/setWebhook`, {
         method: "POST",
