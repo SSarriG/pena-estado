@@ -43,4 +43,3 @@ export default async function handler(req, res) {
     return respuesta(res, 502, { ok: false, error: "No he podido leer el estado ahora mismo. Prueba en un minuto." });
   }
 }
-// despliegue forzado 15:07

@@ -15,6 +15,77 @@ function numero(valor) {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 
+const CABECERA_DEV = ["fecha", "persona", "importe", "concepto", "medio", "apuntado_por", "nota"];
+
+/**
+ * Devoluciones: dinero que sale de la cuenta (o se descuenta de la cuota) para
+ * pagarle a quien adelantó un gasto. Vale para gastos de la Peña y para botes.
+ * Acepta una persona, una lista en `por_devolver` o un importe `libre`.
+ */
+async function apuntarDevolucion(cuerpo, res) {
+  const quien = (cuerpo.persona || cuerpo.apuntado_por || "").toString().trim();
+  if (!quien) return respuesta(res, 400, { ok: false, error: "Escribe tu nombre para saber quién lo apunta." });
+
+  const medio = ["transferencia", "descontado"].includes((cuerpo.medio || "").toString().trim().toLowerCase())
+    ? (cuerpo.medio || "").toString().trim().toLowerCase()
+    : "transferencia";
+  const concepto = (cuerpo.concepto || cuerpo.gasto || "devolución").toString().trim().slice(0, 120);
+  const nota = (cuerpo.nota || "").toString().trim().slice(0, 200);
+
+  const lista = [];
+  if (Array.isArray(cuerpo.por_devolver)) {
+    for (const x of cuerpo.por_devolver) {
+      const persona = (x && (x.persona || x.a || x.nombre)) || "";
+      const importe = numero(x && (x.importe ?? x.cantidad));
+      if (persona && importe && importe > 0) lista.push({ persona: persona.toString().trim(), importe, concepto: (x.concepto || concepto).toString() });
+    }
+  } else if (cuerpo.a || cuerpo.persona_devolver) {
+    const importe = numero(cuerpo.importe);
+    if (!importe || importe <= 0) return respuesta(res, 400, { ok: false, error: "El importe no es válido." });
+    lista.push({ persona: (cuerpo.a || cuerpo.persona_devolver).toString().trim(), importe, concepto });
+  } else if (cuerpo.libre !== undefined) {
+    const importe = numero(cuerpo.libre);
+    if (!importe || importe <= 0) return respuesta(res, 400, { ok: false, error: "El importe libre no es válido." });
+    lista.push({ persona: "libre", importe, concepto: concepto || "devolución libre" });
+  }
+
+  if (!lista.length) return respuesta(res, 400, { ok: false, error: "Dime a quién y cuánto se le devuelve." });
+
+  try {
+    const configF = await leerFichero("config.json");
+    const canonicos = configF ? JSON.parse(configF.texto).miembros || [] : [];
+    const f = await leerFichero("datos/devoluciones.csv");
+    const filas = f ? analizarCsv(f.texto) : [];
+    const cuerpoFilas = filas.length > 1 ? filas.slice(1) : [];
+    const nuevas = lista.map((d) => [
+      hoyIso(),
+      d.persona === "libre" ? "libre" : resolverPersona(canonicos, d.persona) || d.persona,
+      d.importe.toFixed(2),
+      d.concepto,
+      medio,
+      resolverPersona(canonicos, quien) || quien,
+      nota,
+    ]);
+    await escribirFichero(
+      "datos/devoluciones.csv",
+      escribirCsv(CABECERA_DEV, [...cuerpoFilas, ...nuevas]),
+      `Devolución: ${lista.map((d) => `${d.persona} ${d.importe.toFixed(2)}`).join(", ")} (${quien})`,
+      f ? f.sha : undefined
+    );
+    return respuesta(res, 200, {
+      ok: true,
+      cuantas: nuevas.length,
+      mensaje:
+        nuevas.length === 1
+          ? `Apuntado: ${lista[0].importe.toFixed(2).replace(".", ",")} € a ${lista[0].persona}.`
+          : `Apuntadas ${nuevas.length} devoluciones.`,
+    });
+  } catch (e) {
+    console.error(e);
+    return respuesta(res, 500, { ok: false, error: "No he podido apuntar la devolución. Inténtalo en un rato." });
+  }
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") return respuesta(res, 405, { ok: false, error: "Solo POST" });
 
@@ -32,6 +103,7 @@ export default async function handler(req, res) {
   // Un gasto no lleva id: para corregir o quitar se manda como estaba, y si ya no está así no se toca nada.
   const accion = (cuerpo.accion || "crear").toString().trim().toLowerCase();
   const antes = cuerpo.antes && typeof cuerpo.antes === "object" ? cuerpo.antes : null;
+  if (accion === "devolver") return await apuntarDevolucion(cuerpo, res);
   if (!["crear", "corregir", "quitar"].includes(accion)) return respuesta(res, 400, { ok: false, error: "No sé hacer eso con un gasto." });
   if (accion !== "crear" && !antes) return respuesta(res, 400, { ok: false, error: "Dime qué gasto es." });
   const HA_CAMBIADO = { ok: false, error: "Ese gasto ha cambiado mientras tanto. Recarga la página y mira cómo está." };
