@@ -1,4 +1,4 @@
-import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, respuesta, hoyIso, resolverPersona } from "../lib/gh.js";
+import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, respuesta, hoyIso, resolverPersona, cargarAlias } from "../lib/gh.js";
 import { avisarGrupo } from "../lib/telegram.js";
 
 async function leerCuerpo(req) {
@@ -195,6 +195,7 @@ async function descartar(res, cuerpo) {
 }
 
 export default async function handler(req, res) {
+  await cargarAlias();
   if (req.method !== "POST") return respuesta(res, 405, { ok: false, error: "Solo POST" });
 
   const cuerpo = await leerCuerpo(req);

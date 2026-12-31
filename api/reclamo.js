@@ -1,4 +1,4 @@
-import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, hoyIso, respuesta, nombrePublico, resolverPersona } from "../lib/gh.js";
+import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, hoyIso, respuesta, nombrePublico, resolverPersona, cargarAlias } from "../lib/gh.js";
 
 const COLUMNAS_RECLAMOS = ["codigo", "fecha_reclamo", "persona", "destino", "estado", "motivo"];
 
@@ -224,6 +224,7 @@ async function leerCuerpo(req) {
 }
 
 export default async function handler(req, res) {
+  await cargarAlias();
   if (req.method !== "POST") return respuesta(res, 405, { ok: false, error: "Solo POST" });
 
   const cuerpo = await leerCuerpo(req);

@@ -1,4 +1,4 @@
-import { analizarCsv, leerFichero, normalizar, resolverPersona, respuesta } from "../lib/gh.js";
+import { analizarCsv, leerFichero, normalizar, resolverPersona, respuesta, cargarAlias } from "../lib/gh.js";
 import { enviar, chatPermitido, chatsPermitidos, descargarFichero, hayToken, configTelegram, leerContexto, guardarContexto, borrarContexto } from "../lib/telegram.js";
 import { entender, hayModelo, ultimoError } from "../lib/entender.js";
 import { apuntarContexto, contextoParaElModelo } from "../lib/contexto.js";
@@ -214,6 +214,7 @@ async function recibirFoto(chatId, mensaje) {
 }
 
 export default async function handler(req, res) {
+  await cargarAlias();
   if (req.method !== "POST") return respuesta(res, 405, { ok: false, error: "Solo POST" });
 
   const cfg = (await configTelegram()) || {};

@@ -1,4 +1,4 @@
-import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, respuesta, hoyIso, resolverPersona } from "../lib/gh.js";
+import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, respuesta, hoyIso, resolverPersona, cargarAlias } from "../lib/gh.js";
 
 const CABECERA_MARCAS = ["fecha", "persona", "ambito", "periodo", "nota", "estado"];
 const CABECERA_CUOTAS = ["mes", "persona", "importe", "fecha_pago", "medio", "nota"];
@@ -21,6 +21,7 @@ function mesActual() {
 }
 
 export default async function handler(req, res) {
+  await cargarAlias();
   if (req.method !== "POST") return respuesta(res, 405, { ok: false, error: "Solo POST" });
 
   const cuerpo = await leerCuerpo(req);

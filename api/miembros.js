@@ -1,4 +1,4 @@
-import { leerFichero, escribirFichero, respuesta, resolverPersona } from "../lib/gh.js";
+import { leerFichero, escribirFichero, respuesta, resolverPersona, cargarAlias } from "../lib/gh.js";
 
 async function leerCuerpo(req) {
   const trozos = [];
@@ -11,6 +11,7 @@ async function leerCuerpo(req) {
 }
 
 export default async function handler(req, res) {
+  await cargarAlias();
   if (req.method !== "POST") return respuesta(res, 405, { ok: false, error: "Solo POST" });
 
   const cuerpo = await leerCuerpo(req);
