@@ -2,28 +2,139 @@ import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, hoy
 
 const COLUMNAS_RECLAMOS = ["codigo", "fecha_reclamo", "persona", "destino", "estado", "motivo"];
 
-const RUTA_IGNORADOS = "datos/ignorados.csv";
+const RUTA_EXTRACTOS = "datos/extractos.csv";
 
 /** Ignorar no toca el libro: el ingreso sigue contando en el saldo y solo cambia de sitio en la página. */
 async function ignorar(res, accion, codigo, entrada) {
   if (!codigo) return respuesta(res, 400, { ok: false, error: "Falta el ingreso." });
   if (!entrada) return respuesta(res, 400, { ok: false, error: "Escribe tu nombre para saber quién lo cambia." });
-  const [configF, sinF, reclamosF, ignoradosF] = await Promise.all(["config.json", "datos/sin_identificar.csv", "datos/reclamos.csv", RUTA_IGNORADOS].map(leerFichero));
+  const [configF, extF, reclamosF] = await Promise.all(["config.json", RUTA_EXTRACTOS, "datos/reclamos.csv"].map(leerFichero));
   const quien = resolverPersona(configF ? JSON.parse(configF.texto).miembros || [] : [], entrada) || entrada;
-  const filas = ignoradosF ? analizarCsv(ignoradosF.texto).slice(1) : [];
-  const esta = filas.some((f) => f[0] === codigo);
+  const filas = extF ? analizarCsv(extF.texto) : [];
+  if (filas.length < 2) return respuesta(res, 404, { ok: false, error: "Ese ingreso ya no está en la lista. Recarga la página." });
+  const cab = filas[0];
+  const iId = cab.indexOf("id");
+  const iCat = cab.indexOf("categoria");
+  const iQuien = cab.indexOf("quien");
+  const iCuan = cab.indexOf("cuando");
+  const idx = filas.findIndex((f, n) => n && (f[iId] || "").trim() === codigo);
+  if (idx < 1) return respuesta(res, 404, { ok: false, error: "Ese ingreso ya no está en la lista. Recarga la página." });
+  const actual = (filas[idx][iCat] || "").trim().toLowerCase();
+
   if (accion === "ignorar") {
     // Si ya estaba ignorado, no es un error: se queda como está y se dice.
-    if (esta) return respuesta(res, 200, { ok: true, mensaje: "Ese ingreso ya estaba ignorado; se queda abajo, en Ignorados." });
-    if (!sinF || !analizarCsv(sinF.texto).slice(1).some((f) => (f[0] || "").trim() === codigo)) return respuesta(res, 404, { ok: false, error: "Ese ingreso ya no está en la lista. Recarga la página." });
+    if (actual === "ignorado") return respuesta(res, 200, { ok: true, mensaje: "Ese ingreso ya estaba ignorado; se queda abajo, en Ignorados." });
+    if (actual !== "") return respuesta(res, 409, { ok: false, error: "Ese movimiento ya está categorizado; no se ignora." });
     if (reclamosF && analizarCsv(reclamosF.texto).slice(1).some((f) => (f[0] || "").trim() === codigo && (f[4] || "").trim().toLowerCase() !== "rechazado")) {
       return respuesta(res, 409, { ok: false, error: "Alguien acaba de decir que es suyo. Mientras se revisa no se puede ignorar." });
     }
-    filas.push([codigo, hoyIso(), quien]);
-  } else if (!esta) return respuesta(res, 409, { ok: false, error: "Ese ingreso ya no estaba ignorado." });
-  const quedan = accion === "ignorar" ? filas : filas.filter((f) => f[0] !== codigo);
-  await escribirFichero(RUTA_IGNORADOS, escribirCsv(["codigo", "fecha", "persona"], quedan), `${accion === "ignorar" ? "Ignorado" : "Recuperado"} el ingreso ${codigo} (${quien})`, ignoradosF ? ignoradosF.sha : undefined);
+    filas[idx][iCat] = "ignorado";
+  } else {
+    if (actual !== "ignorado") return respuesta(res, 409, { ok: false, error: "Ese ingreso ya no estaba ignorado." });
+    filas[idx][iCat] = "";
+  }
+  if (iQuien >= 0) filas[idx][iQuien] = quien;
+  if (iCuan >= 0) filas[idx][iCuan] = hoyIso();
+  await escribirFichero(RUTA_EXTRACTOS, escribirCsv(cab, filas.slice(1)),
+    `${accion === "ignorar" ? "Ignorado" : "Recuperado"} el ingreso ${codigo} (${quien})`, extF ? extF.sha : undefined);
   return respuesta(res, 200, { ok: true, mensaje: accion === "ignorar" ? "Ignorado. Está abajo, en Ignorados." : "Recuperado." });
+}
+
+/** Categorizar un extracto: cuota, bote, gasto, personal o ignorado.
+ *  Cuota, bote e ignorado se aplican; gasto y personal quedan propuestos hasta que la guardia los confirme. */
+async function categorizar(res, cuerpo) {
+  const codigo = (cuerpo.codigo || "").toString().trim();
+  const categoria = normalizar(cuerpo.categoria || "");
+  const quien = (cuerpo.nombre || cuerpo.persona || "").toString().trim();
+  const para = (cuerpo.para || cuerpo.miembro || "").toString().trim();
+  const destino = (cuerpo.destino || "").toString().trim();
+  const DIRECTAS = ["cuota", "bote", "ignorado"];
+  const PROPUESTAS = ["gasto", "personal"];
+  if (!codigo) return respuesta(res, 400, { ok: false, error: "Falta el movimiento." });
+  if (![...DIRECTAS, ...PROPUESTAS].includes(categoria)) return respuesta(res, 400, { ok: false, error: "Esa categoría no existe." });
+  if (!quien) return respuesta(res, 400, { ok: false, error: "Escribe tu nombre para saber quién lo categoriza." });
+
+  const [configF, extF, reclamosF] = await Promise.all(["config.json", RUTA_EXTRACTOS, "datos/reclamos.csv"].map(leerFichero));
+  const canonicos = configF ? JSON.parse(configF.texto).miembros || [] : [];
+  const nombreQuien = resolverPersona(canonicos, quien) || quien;
+  const filas = extF ? analizarCsv(extF.texto) : [];
+  if (filas.length < 2) return respuesta(res, 404, { ok: false, error: "Ese movimiento no está en los extractos." });
+  const cab = filas[0];
+  const col = (c) => cab.indexOf(c);
+  const idx = filas.findIndex((f, n) => n && (f[col("id")] || "").trim() === codigo);
+  if (idx < 1) return respuesta(res, 404, { ok: false, error: "Ese movimiento no está en los extractos." });
+  const fila = filas[idx];
+  const importe = Number(String(fila[col("importe")] ?? "").replace(",", ".")) || 0;
+  const yaCat = (fila[col("categoria")] || "").trim().toLowerCase();
+  if (yaCat && yaCat !== "ignorado") return respuesta(res, 409, { ok: false, error: "Ese movimiento ya está categorizado." });
+
+  // Propuestas: se apuntan y las confirma la guardia. No tocan el libro.
+  if (PROPUESTAS.includes(categoria)) {
+    if (categoria === "gasto" && !destino) return respuesta(res, 400, { ok: false, error: "Dime de qué gasto es." });
+    fila[col("propuesta")] = categoria;
+    fila[col("quien")] = nombreQuien;
+    fila[col("cuando")] = hoyIso();
+    await escribirFichero(RUTA_EXTRACTOS, escribirCsv(cab, filas.slice(1)),
+      `${nombreQuien} propone marcar ${codigo} como ${categoria}`, extF ? extF.sha : undefined);
+    return respuesta(res, 200, { ok: true, pendiente: true, mensaje: "Apuntado. Queda pendiente de que lo mire y lo confirme." });
+  }
+
+  if (categoria === "cuota") {
+    const mes = destino || "";
+    if (!/^\d{4}-\d{2}$/.test(mes)) return respuesta(res, 400, { ok: false, error: "Dime de qué mes es la cuota (AAAA-MM)." });
+    const miembro = resolverPersona(canonicos, para);
+    if (!miembro) return respuesta(res, 400, { ok: false, error: "No encuentro esa persona en la lista." });
+    const cuotasF = await leerFichero("datos/cuotas.csv");
+    const tabla = cuotasF ? analizarCsv(cuotasF.texto) : [["mes", "persona", "importe", "fecha_pago", "medio", "nota"]];
+    const c = (x) => tabla[0].indexOf(x);
+    const nueva = tabla[0].map((nombre) => {
+      if (nombre === "mes") return mes;
+      if (nombre === "persona") return miembro;
+      if (nombre === "importe") return importe.toFixed(2);
+      if (nombre === "fecha_pago") return (fila[col("fecha")] || hoyIso());
+      if (nombre === "medio") return "transferencia";
+      if (nombre === "nota") return `extracto:${codigo}`;
+      return "";
+    });
+    if (tabla.slice(1).some((f) => (f[c("mes")] || "") === mes && normalizar(f[c("persona")] || "") === normalizar(miembro))) {
+      return respuesta(res, 409, { ok: false, error: `${miembro} ya tiene la cuota de ${mes} apuntada.` });
+    }
+    await escribirFichero("datos/cuotas.csv", escribirCsv(tabla[0], [...tabla.slice(1), nueva]),
+      `Cuota de ${mes} de ${miembro} (${nombreQuien})`, cuotasF ? cuotasF.sha : undefined);
+    fila[col("categoria")] = "cuota";
+    fila[col("destino")] = mes;
+  } else if (categoria === "bote") {
+    if (!/^[a-z0-9-]{1,60}$/.test(destino)) return respuesta(res, 400, { ok: false, error: "Dime de qué bote es." });
+    const fichaF = await leerFichero(`botes/${destino}.json`);
+    if (!fichaF) return respuesta(res, 404, { ok: false, error: "Ese bote no existe." });
+    const ficha = JSON.parse(fichaF.texto);
+    const miembro = resolverPersona((ficha.miembros || []).map((m) => m.toString().trim()), para);
+    if (!miembro) return respuesta(res, 400, { ok: false, error: "No encuentro esa persona en la lista del bote." });
+    const pagosF = await leerFichero(`botes/${destino}.csv`);
+    const tabla = pagosF ? analizarCsv(pagosF.texto) : [["fecha", "persona", "importe", "medio", "recibido_por", "nota"]];
+    const nueva = tabla[0].map((nombre) => {
+      if (nombre === "fecha") return fila[col("fecha")] || hoyIso();
+      if (nombre === "persona") return miembro;
+      if (nombre === "importe") return importe.toFixed(2);
+      if (nombre === "medio") return "transferencia";
+      if (nombre === "recibido_por") return miembro;
+      if (nombre === "nota") return `extracto:${codigo}`;
+      return "";
+    });
+    await escribirFichero(`botes/${destino}.csv`, escribirCsv(tabla[0], [...tabla.slice(1), nueva]),
+      `Pago de ${miembro} en ${ficha.nombre || destino} (${nombreQuien})`, pagosF ? pagosF.sha : undefined);
+    fila[col("categoria")] = "bote";
+    fila[col("destino")] = destino;
+  } else {
+    fila[col("categoria")] = "ignorado";
+    fila[col("destino")] = "";
+  }
+  fila[col("propuesta")] = "";
+  fila[col("quien")] = nombreQuien;
+  fila[col("cuando")] = hoyIso();
+  await escribirFichero(RUTA_EXTRACTOS, escribirCsv(cab, filas.slice(1)),
+    `${codigo} categorizado como ${categoria} (${nombreQuien})`, extF ? extF.sha : undefined);
+  return respuesta(res, 200, { ok: true, mensaje: `Apuntado como ${categoria}.` });
 }
 
 async function leerCuerpo(req) {
@@ -47,6 +158,14 @@ export default async function handler(req, res) {
   const destino = ((cuerpo.destino || "cuota").toString().trim() || "cuota");
 
   const accion = normalizar(cuerpo.accion);
+  if (accion === "categorizar") {
+    try {
+      return await categorizar(res, cuerpo);
+    } catch (e) {
+      console.error(e);
+      return respuesta(res, 500, { ok: false, error: "No he podido categorizarlo. Inténtalo en un rato." });
+    }
+  }
   if (accion === "ignorar" || accion === "recuperar") {
     try {
       return await ignorar(res, accion, codigo, nombre);
@@ -81,12 +200,19 @@ export default async function handler(req, res) {
     }
 
     const [sinIdF, reclamosF, pagosF] = await Promise.all([
-      leerFichero("datos/sin_identificar.csv"),
+      leerFichero(RUTA_EXTRACTOS),
       leerFichero("datos/reclamos.csv"),
       esOtro ? null : leerFichero(esCuota ? "datos/cuotas.csv" : `botes/${destino}.csv`),
     ]);
 
-    const filasSin = sinIdF ? analizarCsv(sinIdF.texto).slice(1) : [];
+    const tablaExtractos = sinIdF ? analizarCsv(sinIdF.texto) : [];
+    const cabE = tablaExtractos[0] || [];
+    const iDir = cabE.indexOf("direccion");
+    const iCatE = cabE.indexOf("categoria");
+    // Solo se puede reclamar lo que es una entrada y sigue sin categorizar.
+    const filasSin = tablaExtractos.slice(1).filter((f) =>
+      (iDir < 0 || (f[iDir] || "entrada").trim().toLowerCase() === "entrada")
+      && (iCatE < 0 || (f[iCatE] || "").trim().toLowerCase() === ""));
     if (!filasSin.some((f) => (f[0] || "").trim() === codigo)) {
       return respuesta(res, 404, {
         ok: false,
