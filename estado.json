@@ -83,6 +83,10 @@
       "estado": "pendiente"
     }
   ],
+  "reclamos": {
+    "aplicados": 0,
+    "rechazados": 0
+  },
   "sin_identificar": [
     {
       "id": "2026-12-30-1.00-18.25",
