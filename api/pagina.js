@@ -1,6 +1,6 @@
 import { leerFichero, respuesta } from "../lib/gh.js";
 
-const PERMITIDAS = /^(index|cuota\/index|ingresos\/index|botes\/index|bote\/[a-z0-9-]{1,60}\/index)\.html$/;
+const PERMITIDAS = /^(index|cuota\/index|ingresos\/index|botes\/index|gastos\/index|bote\/[a-z0-9-]{1,60}\/index)\.html$/;
 
 export default async function handler(req, res) {
   if (req.method !== "GET" && req.method !== "HEAD") return respuesta(res, 405, { ok: false, error: "Solo GET" });

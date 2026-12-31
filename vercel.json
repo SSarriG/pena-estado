@@ -1,13 +1,38 @@
 {
   "rewrites": [
-    { "source": "/", "destination": "/api/pagina?ruta=index" },
-    { "source": "/cuota", "destination": "/api/pagina?ruta=cuota" },
-    { "source": "/ingresos", "destination": "/api/pagina?ruta=ingresos" },
-    { "source": "/botes", "destination": "/api/pagina?ruta=botes" },
-    { "source": "/bote/:slug", "destination": "/api/pagina?ruta=bote/:slug" },
-    { "source": "/estado.json", "destination": "/api/estado" }
+    {
+      "source": "/",
+      "destination": "/api/pagina?ruta=index"
+    },
+    {
+      "source": "/cuota",
+      "destination": "/api/pagina?ruta=cuota"
+    },
+    {
+      "source": "/ingresos",
+      "destination": "/api/pagina?ruta=ingresos"
+    },
+    {
+      "source": "/botes",
+      "destination": "/api/pagina?ruta=botes"
+    },
+    {
+      "source": "/gastos",
+      "destination": "/api/pagina?ruta=gastos"
+    },
+    {
+      "source": "/bote/:slug",
+      "destination": "/api/pagina?ruta=bote/:slug"
+    },
+    {
+      "source": "/estado.json",
+      "destination": "/api/estado"
+    }
   ],
   "crons": [
-    { "path": "/api/cron", "schedule": "0 9 10,20 * *" }
+    {
+      "path": "/api/cron",
+      "schedule": "0 9 10,20 * *"
+    }
   ]
 }
