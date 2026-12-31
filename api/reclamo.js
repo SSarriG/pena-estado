@@ -115,36 +115,10 @@ export default async function handler(req, res) {
       });
     }
 
-    if (pagosF) {
-      const filas = analizarCsv(pagosF.texto);
-      const cabecera = filas[0] || [];
-      const iP = cabecera.findIndex((c) => normalizar(c) === "persona");
-      const yaEsta = filas.slice(1).some((f) => iP >= 0 && normalizar(f[iP] || "") === normalizar(miembro));
-      if (yaEsta) {
-        return respuesta(res, 409, {
-          ok: false,
-          error: `${nombrePublico(miembro)} ya consta como pagado en ${nombreDestino}. Si no es así, dímelo y lo reviso.`,
-        });
-      }
-    }
-
-    const yaApuntado = !esOtro && filasReclamos.find(
-      (f) =>
-        normalizar(f[2]) === normalizar(miembro) &&
-        (f[3] || "").trim() === destino &&
-        (f[4] || "").trim().toLowerCase() !== "rechazado"
-    );
-    if (yaApuntado) {
-      return respuesta(res, 409, {
-        ok: false,
-        error: `${nombrePublico(miembro)} ya tiene un pago reclamado en ${nombreDestino}. Si no es así, dímelo y lo reviso.`,
-      });
-    }
-
-    // Cuánto ha entrado y cuánto le toca: la diferencia se apunta para que se vea en el historial.
-    // Margen de 1 € para redondeos; fuera de ahí, la guardia pide confirmación.
+    // Cuánto le FALTA por pagar en ese bote o en ese mes (no lo que le toca en total).
+    // La diferencia se calcula contra eso. Margen de 1 € para redondeos.
     let importeIngreso = 0;
-    let leToca = null;
+    let leFalta = null;
     let diferencia = null;
     let encaja = null;
     let sugerencia = null;
@@ -156,14 +130,14 @@ export default async function handler(req, res) {
         importeIngreso = Number(String(fila[3] ?? "").replace(",", ".")) || 0;
         if (esCuota) {
           const m = (est.miembros || []).find((x) => normalizar(x.nombre) === normalizar(miembro));
-          if (m) leToca = Number(m.debe) || 0;
+          if (m) leFalta = Number(m.debe) || 0;
         } else {
           const b = (est.botes || []).find((x) => x.id === destino);
           const d = b && (b.miembros_detalle || []).find((x) => normalizar(x.nombre) === normalizar(miembro));
-          if (d) leToca = Number(d.debe) || 0;
+          if (d) leFalta = Math.max(0, Number(d.debe) || 0);
         }
-        if (leToca !== null) {
-          diferencia = Math.round((importeIngreso - leToca) * 100) / 100;
+        if (leFalta !== null) {
+          diferencia = Math.round((importeIngreso - leFalta) * 100) / 100;
           encaja = Math.abs(diferencia) <= 1;
           // Si el ingreso que ha cogido no encaja, se le ofrece el más cercano que sí.
           if (!encaja) {
@@ -176,7 +150,7 @@ export default async function handler(req, res) {
                 codigo: (f[0] || "").trim(),
                 importe: Number(String(f[3] ?? "").replace(",", ".")) || 0,
               }))
-              .map((x) => ({ ...x, diferencia: Math.round((x.importe - leToca) * 100) / 100 }))
+              .map((x) => ({ ...x, diferencia: Math.round((x.importe - leFalta) * 100) / 100 }))
               .filter((x) => Math.abs(x.diferencia) <= 1)
               .sort((a, b) => Math.abs(a.diferencia) - Math.abs(b.diferencia));
             if (cercanos.length) sugerencia = cercanos[0];
@@ -187,11 +161,54 @@ export default async function handler(req, res) {
       console.error("No he podido comparar el importe del reclamo:", e.message);
     }
 
+    // Importes en números con signo; la frase la pone la web.
+    const candidato = {
+      codigo,
+      persona: miembro,
+      destino,
+      importe: importeIngreso,
+      le_falta: leFalta,
+      le_toca: leFalta,
+      diferencia,
+      encaja,
+      margen: 1,
+      sugerencia,
+    };
+
+    // Modo consulta: contesta si encaja y no apunta nada, para poder preguntar antes de confirmar.
+    if (cuerpo.consulta === true || cuerpo.solo_consultar === true) {
+      return respuesta(res, 200, { ok: true, consulta: true, mensaje: "Sin apuntar nada todavía.", candidato });
+    }
+
+    // Ya lo tiene pagado: no se apunta otra vez. Se mira lo que le falta de ESE bote o ESE mes,
+    // no si tiene algún pago: quien pagó una parte o la cuota de otro mes sí puede reclamar.
+    if (leFalta !== null && leFalta <= 0.005) {
+      return respuesta(res, 409, {
+        ok: false,
+        error: `${nombrePublico(miembro)} ya consta como pagado en ${nombreDestino}. Si no es así, dímelo y lo reviso.`,
+        candidato,
+      });
+    }
+
+    const yaApuntado = !esOtro && filasReclamos.find(
+      (f) =>
+        normalizar(f[2]) === normalizar(miembro) &&
+        (f[3] || "").trim() === destino &&
+        (f[4] || "").trim().toLowerCase() !== "rechazado"
+    );
+    if (yaApuntado) {
+      return respuesta(res, 409, {
+        ok: false,
+        error: `${nombrePublico(miembro)} ya tiene un pago reclamado en ${nombreDestino}. Si no es así, dímelo y lo reviso.`,
+        candidato,
+      });
+    }
+
     let nota = "";
-    if (leToca !== null && diferencia !== null && Math.abs(diferencia) > 0.005) {
+    if (leFalta !== null && diferencia !== null && Math.abs(diferencia) > 0.005) {
       nota = encaja
-        ? `encaja con margen: pagó ${importeIngreso.toFixed(2)} y le tocan ${leToca.toFixed(2)}, ${Math.abs(diferencia).toFixed(2)} a favor ${diferencia > 0 ? "del bote" : "suyo"}`
-        : `no cuadra: pagó ${importeIngreso.toFixed(2)} y le tocan ${leToca.toFixed(2)}, ${Math.abs(diferencia).toFixed(2)} de ${diferencia > 0 ? "más" : "menos"}`;
+        ? `encaja con margen: pagó ${importeIngreso.toFixed(2)} y le faltan ${leFalta.toFixed(2)}, ${Math.abs(diferencia).toFixed(2)} a favor ${diferencia > 0 ? "del bote" : "suyo"}`
+        : `no cuadra: pagó ${importeIngreso.toFixed(2)} y le faltan ${leFalta.toFixed(2)}, ${Math.abs(diferencia).toFixed(2)} de ${diferencia > 0 ? "más" : "menos"}`;
     }
     if (sugerencia) nota = [nota, `quizá sea el ingreso de ${sugerencia.importe.toFixed(2)}`].filter(Boolean).join(". ");
 
@@ -208,16 +225,7 @@ export default async function handler(req, res) {
       ok: true,
       mensaje: `Apuntado, ${nombrePublico(miembro)}. Queda pendiente de que lo mire y lo confirme; el ingreso no se toca hasta entonces.`,
       // Para que la web pueda enseñar "¿es este de 21,00? te tocan 20,89, sobran 0,11".
-      candidato: {
-        codigo,
-        persona: miembro,
-        importe: importeIngreso,
-        le_toca: leToca,
-        diferencia,
-        encaja,
-        margen: 1,
-        sugerencia,
-      },
+      candidato,
     });
   } catch (e) {
     console.error(e);
