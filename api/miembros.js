@@ -1,4 +1,4 @@
-import { leerFichero, escribirFichero, respuesta, resolverPersona, cargarAlias } from "../lib/gh.js";
+import { leerFichero, escribirFichero, normalizar, respuesta, resolverPersona, cargarAlias } from "../lib/gh.js";
 import { clavePublica, suscribir, darDeBaja, guardarPreferencias, leerPush, preferenciasDe, dispositivosDe, avisar } from "../lib/push.js";
 
 async function leerCuerpo(req) {
