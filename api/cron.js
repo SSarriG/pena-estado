@@ -29,7 +29,8 @@ export default async function handler(req, res) {
       `Han pagado ${miembros.length - faltan.length} de ${miembros.length}. Faltan ${faltan.length} (${eur(mes.pendiente)}).`,
       "Quien ya haya pagado, que lo diga en la página o aquí mismo y queda avisado.",
       "",
-      BASE + "/",
+      `Quién ha pagado y quién falta: ${BASE}/cuota`,
+      ...((d.sin_identificar || []).length ? [`Ingresos sin dueño: ${BASE}/ingresos`] : []),
     ];
     const enviado = await avisarGrupo(lineas.join("\n"));
     return respuesta(res, 200, { ok: true, enviado, faltan: faltan.length });

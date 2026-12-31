@@ -51,7 +51,11 @@ function resumenCuota(d) {
       lineas.push(`· ${b.nombre}: ${eur(b.recaudado)}${b.objetivo ? " de " + eur(b.objetivo) : ""}${faltan ? ` · faltan ${faltan}` : " · completo"}`);
     }
   }
-  lineas.push("", BASE + "/");
+  lineas.push("", `Quién ha pagado y quién falta: ${BASE}/cuota`);
+  if (d.sin_identificar && d.sin_identificar.length) {
+    lineas.push(`Ingresos sin dueño: ${BASE}/ingresos`);
+  }
+  if (d.botes && d.botes.length) lineas.push(`Todos los botes: ${BASE}/botes`);
   return lineas.join("\n");
 }
 
@@ -69,7 +73,7 @@ function resumenBote(d, buscado) {
   if (b.avisos && b.avisos.aviso !== "ninguno") {
     lineas.push(`Avisados sin confirmar: ${(b.avisos.recientes || 0) + (b.avisos.vencidos || 0)}`);
   }
-  lineas.push("", `${BASE}/bote/${b.id}`);
+  lineas.push("", `Detalle: ${BASE}/bote/${b.id}`);
   return lineas.join("\n");
 }
 
