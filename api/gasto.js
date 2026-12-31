@@ -1,4 +1,5 @@
-import { leerFichero, escribirFichero, analizarCsv, escribirCsv, respuesta, hoyIso, resolverPersona } from "../lib/gh.js";
+import { leerFichero, escribirFichero, analizarCsv, escribirCsv, normalizar, respuesta, hoyIso, resolverPersona } from "../lib/gh.js";
+import { avisarGrupo } from "../lib/telegram.js";
 
 async function leerCuerpo(req) {
   const trozos = [];
@@ -15,7 +16,12 @@ function numero(valor) {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 
-const CABECERA_DEV = ["fecha", "persona", "importe", "concepto", "medio", "apuntado_por", "nota"];
+const CABECERA_DEV = ["fecha", "persona", "importe", "concepto", "medio", "apuntado_por", "nota", "gasto"];
+const eur = (n) => new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(n);
+const html = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** La misma clave que usan estado.py y lib/vivo.js para enganchar una devolución con su gasto. */
+const claveGasto = (g) =>
+  [g.fecha || "", normalizar(g.que || g.concepto || ""), Number(g.importe ?? 0).toFixed(2), normalizar(g.puesto_por || g.pagado_por || "")].join("|");
 
 /**
  * Devoluciones: dinero que sale de la cuenta (o se descuenta de la cuota) para
@@ -57,6 +63,29 @@ async function apuntarDevolucion(cuerpo, res) {
     const f = await leerFichero("datos/devoluciones.csv");
     const filas = f ? analizarCsv(f.texto) : [];
     const cuerpoFilas = filas.length > 1 ? filas.slice(1) : [];
+    const antes = cuerpo.antes && typeof cuerpo.antes === "object" ? cuerpo.antes : null;
+    const clave = antes ? claveGasto(antes) : "";
+    if (clave) {
+      const iG = (filas[0] || []).indexOf("gasto");
+      const previas = iG >= 0 ? cuerpoFilas.filter((r) => (r[iG] || "").trim() === clave) : [];
+      if (previas.length) {
+        return respuesta(res, 409, { ok: false, error: "Ese gasto ya está marcado como devuelto. No lo apunto dos veces." });
+      }
+      // El gasto tiene que existir tal y como me lo mandan, y no se puede devolver más de lo que fue.
+      const gastosF = await leerFichero("datos/gastos.csv");
+      const tabla = gastosF ? analizarCsv(gastosF.texto) : [];
+      const col = (c) => (tabla[0] || []).indexOf(c);
+      const cual = tabla.findIndex((r, i) => i && col("fecha") >= 0 && (r[col("fecha")] || "") === (antes.fecha || "")
+        && normalizar(r[col("concepto")] || "") === normalizar(antes.que || antes.concepto || "")
+        && Math.abs((Number(String(r[col("importe")] ?? "").replace(",", ".")) || 0) - Number(antes.importe ?? 0)) < 0.005
+        && normalizar(r[col("pagado_por")] || "") === normalizar(antes.puesto_por || antes.pagado_por || ""));
+      if (cual < 1) return respuesta(res, 409, { ok: false, error: "Ese gasto ya no está como me lo mandas. Recarga la página y mira cómo está." });
+      const importeGasto = Number(String(tabla[cual][col("importe")] ?? "").replace(",", ".")) || 0;
+      const totalNuevo = lista.reduce((s, d) => s + d.importe, 0);
+      if (totalNuevo > importeGasto + 0.005) {
+        return respuesta(res, 409, { ok: false, error: `Ese gasto es de ${eur(importeGasto)} y me mandas devolver ${eur(totalNuevo)}.` });
+      }
+    }
     const nuevas = lista.map((d) => [
       hoyIso(),
       d.persona === "libre" ? "libre" : resolverPersona(canonicos, d.persona) || d.persona,
@@ -65,12 +94,20 @@ async function apuntarDevolucion(cuerpo, res) {
       medio,
       resolverPersona(canonicos, quien) || quien,
       nota,
+      clave,
     ]);
     await escribirFichero(
       "datos/devoluciones.csv",
       escribirCsv(CABECERA_DEV, [...cuerpoFilas, ...nuevas]),
       `Devolución: ${lista.map((d) => `${d.persona} ${d.importe.toFixed(2)}`).join(", ")} (${quien})`,
       f ? f.sha : undefined
+    );
+    const total = lista.reduce((s, d) => s + d.importe, 0);
+    const aQuien = lista.filter((d) => d.persona !== "libre").map((d) => html(d.persona));
+    await avisarGrupo(
+      aQuien.length
+        ? `Devuelto${lista.length === 1 ? "" : "s"} ${eur(total)} a ${aQuien.join(", ")}${lista[0].concepto ? ` (<b>${html(lista[0].concepto)}</b>)` : ""}.`
+        : `Apuntada una devolución de ${eur(total)}${lista[0].concepto ? ` (<b>${html(lista[0].concepto)}</b>)` : ""}.`
     );
     return respuesta(res, 200, {
       ok: true,

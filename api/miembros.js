@@ -51,7 +51,14 @@ export default async function handler(req, res) {
     const pedida = cuerpo.paga && typeof cuerpo.paga === "object" ? cuerpo.paga : ficha.paga || {};
     for (const [n, v] of Object.entries(pedida)) {
       const m = resolverPersona(miembros, n);
-      if (m && (v === "doble" || v === "mitad")) paga[m] = v;
+      if (!m) continue;
+      if (v === "doble" || v === "mitad") {
+        paga[m] = v;
+        continue;
+      }
+      // Un número es el peso de esa persona en el reparto (2 = doble, 0.5 = mitad, 3.7 = lo que sea).
+      const peso = typeof v === "number" ? v : Number(String(v ?? "").replace(",", "."));
+      if (Number.isFinite(peso) && peso > 0) paga[m] = peso;
     }
     ficha.paga = paga;
     ficha.historial = [...(ficha.historial || []), { fecha: new Date().toISOString().slice(0, 10), quien, que: uno ? accion : "lista", detalle: uno || "" }];
