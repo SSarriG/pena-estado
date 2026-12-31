@@ -5,9 +5,10 @@ const CLAVE = "k7q2mzp4vhnr8tsxw3jyd9be";
 const API = "https://api.telegram.org";
 
 export default async function handler(req, res) {
-  const recibida = String((req.query && req.query.clave) || req.headers["x-pena-clave"] || "");
+  const cuerpo = req.body && typeof req.body === "object" ? req.body : {};
+  const recibida = String(cuerpo.clave || (req.query && req.query.clave) || req.headers["x-pena-clave"] || "");
   if (recibida !== CLAVE) {
-    return respuesta(res, 401, { ok: false, error: "No", largo: recibida.length, tiene_query: Boolean(req.query) });
+    return respuesta(res, 401, { ok: false, error: "No", largo: recibida.length, recibida });
   }
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) return respuesta(res, 500, { ok: false, error: "Falta TELEGRAM_BOT_TOKEN en el entorno." });
@@ -16,8 +17,9 @@ export default async function handler(req, res) {
     const me = await (await fetch(`${API}/bot${token}/getMe`)).json();
     const cfg = (await configTelegram()) || {};
 
-    if (req.query.activar === "1") {
-      const chatId = (req.query.chat || cfg.chat_id || "").toString().trim();
+    const activar = cuerpo.activar || req.query.activar;
+    if (activar === "1" || activar === true) {
+      const chatId = (cuerpo.chat || req.query.chat || cfg.chat_id || "").toString().trim();
       if (!chatId) return respuesta(res, 400, { ok: false, error: "Falta el chat." });
       const secreto = process.env.TELEGRAM_SECRET || "pena" + CLAVE.slice(0, 8);
       const url = `https://pena-estado.vercel.app/api/telegram`;
