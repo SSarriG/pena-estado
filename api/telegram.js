@@ -45,8 +45,10 @@ function resumenCuota(d) {
   if (mes.avisos && mes.avisos.aviso === "fuerte") {
     lineas.push("⚠️ Hay avisos de hace más de " + (mes.avisos.dias_margen || 3) + " días sin ingreso.");
   }
-  if (d.sin_identificar && d.sin_identificar.length) {
-    lineas.push(`Ingresos sin asignar: ${d.sin_identificar.length} (${eur(d.sin_identificar.reduce((s, x) => s + x.importe, 0))})`);
+  // Si hay movimientos sin dueño, se dice: puede que alguno sea el pago del que pregunta.
+  const sinDueno = (d.sin_identificar || []).filter((x) => x.estado !== "ignorado");
+  if (sinDueno.length) {
+    lineas.push(`Hay ${sinDueno.length === 1 ? "1 movimiento" : `${sinDueno.length} movimientos`} sin asignar (${eur(sinDueno.reduce((s, x) => s + x.importe, 0))}), puede que alguno sea suyo.`);
   }
   if (d.botes && d.botes.length) {
     lineas.push("", "<b>Botes</b>");
@@ -142,6 +144,11 @@ function resumenBote(d, buscado) {
   ];
   if (b.avisos && b.avisos.aviso !== "ninguno") {
     lineas.push(`Avisados sin confirmar: ${(b.avisos.recientes || 0) + (b.avisos.vencidos || 0)}`);
+  }
+  // Los movimientos sin dueño también se dicen aquí: el pago de alguien puede estar entre ellos.
+  const sinDueno = (d.sin_identificar || []).filter((x) => x.estado !== "ignorado");
+  if (sinDueno.length) {
+    lineas.push(`Hay ${sinDueno.length === 1 ? "1 movimiento" : `${sinDueno.length} movimientos`} sin asignar (${eur(sinDueno.reduce((s, x) => s + x.importe, 0))}), puede que alguno sea suyo.`);
   }
   lineas.push("", `Detalle: ${BASE}/bote/${b.id}`);
   return lineas.join("\n");
