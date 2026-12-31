@@ -74,6 +74,11 @@ async function categorizar(res, cuerpo) {
   const importe = Number(String(fila[col("importe")] ?? "").replace(",", ".")) || 0;
   const yaCat = (fila[col("categoria")] || "").trim().toLowerCase();
   if (yaCat && yaCat !== "ignorado") return respuesta(res, 409, { ok: false, error: "Ese movimiento ya está categorizado." });
+  // Si alguien ya lo ha reclamado y está pendiente, no se categoriza por otro lado: el mismo dinero no puede ir a dos personas.
+  const reclamosF = await leerFichero("datos/reclamos.csv");
+  if (reclamosF && analizarCsv(reclamosF.texto).slice(1).some((f) => (f[0] || "").trim() === codigo && (f[4] || "").trim().toLowerCase() !== "rechazado")) {
+    return respuesta(res, 409, { ok: false, error: "Ese ingreso ya lo ha reclamado alguien. Revísalo antes de categorizarlo." });
+  }
 
   // Propuestas: se apuntan y las confirma la guardia. No tocan el libro.
   if (PROPUESTAS.includes(categoria)) {
@@ -98,6 +103,34 @@ async function categorizar(res, cuerpo) {
   const suma = Math.round(partes.reduce((s, x) => s + x.importe, 0) * 100) / 100;
   if (Math.abs(suma - importe) > 1) {
     return respuesta(res, 409, { ok: false, error: `El movimiento es de ${importe.toFixed(2)} y el reparto suma ${suma.toFixed(2)}. Se admite hasta 1 € de diferencia.` });
+  }
+
+  // Validar TODAS las partes antes de escribir nada: si una falla, no se apunta ninguna.
+  const vistas = new Set();
+  for (const parte of partes) {
+    if (categoria === "cuota") {
+      const mes = parte.destino || "";
+      if (!/^\d{4}-\d{2}$/.test(mes)) return respuesta(res, 400, { ok: false, error: "Dime de qué mes es la cuota (AAAA-MM)." });
+      const miembro = resolverPersona(canonicos, parte.para);
+      if (!miembro) return respuesta(res, 400, { ok: false, error: `No encuentro a ${parte.para || "esa persona"} en la lista.` });
+      const clave = `${mes}|${normalizar(miembro)}`;
+      if (vistas.has(clave)) return respuesta(res, 409, { ok: false, error: `${miembro} aparece dos veces en el reparto de la cuota de ${mes}.` });
+      vistas.add(clave);
+      const cuotasF = await leerFichero("datos/cuotas.csv");
+      const tabla = cuotasF ? analizarCsv(cuotasF.texto) : [];
+      const c = (x) => (tabla[0] || []).indexOf(x);
+      if (tabla.length > 1 && tabla.slice(1).some((f) => (f[c("mes")] || "") === mes && normalizar(f[c("persona")] || "") === normalizar(miembro))) {
+        return respuesta(res, 409, { ok: false, error: `${miembro} ya tiene la cuota de ${mes} apuntada.` });
+      }
+    } else if (categoria === "bote") {
+      const idBote = parte.destino;
+      if (!/^[a-z0-9-]{1,60}$/.test(idBote)) return respuesta(res, 400, { ok: false, error: "Dime de qué bote es." });
+      const fichaF = await leerFichero(`botes/${idBote}.json`);
+      if (!fichaF) return respuesta(res, 404, { ok: false, error: "Ese bote no existe." });
+      const ficha = JSON.parse(fichaF.texto);
+      const miembro = resolverPersona((ficha.miembros || []).map((m) => m.toString().trim()), parte.para);
+      if (!miembro) return respuesta(res, 400, { ok: false, error: `No encuentro a ${parte.para || "esa persona"} en la lista del bote.` });
+    }
   }
 
   const aplicadas = [];

@@ -21,6 +21,10 @@
       "destination": "/api/pagina?ruta=gastos"
     },
     {
+      "source": "/extractos",
+      "destination": "/api/pagina?ruta=extractos"
+    },
+    {
       "source": "/bote/:slug",
       "destination": "/api/pagina?ruta=bote/:slug"
     },
