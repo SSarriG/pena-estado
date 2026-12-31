@@ -141,7 +141,37 @@ export default async function handler(req, res) {
       });
     }
 
-    const nuevas = [...filasReclamos, [codigo, hoyIso(), miembro, destino, "recibido", esOtro ? `dice que es para: ${paraQue}` : ""]];
+    // Cuánto ha entrado y cuánto le toca: la diferencia se apunta para que se vea en el historial.
+    // Margen de 1 € para redondeos; fuera de ahí, la guardia pide confirmación.
+    let nota = "";
+    try {
+      const estadoF = await leerFichero("estado.json");
+      if (estadoF) {
+        const est = JSON.parse(estadoF.texto);
+        const fila = filasSin.find((f) => (f[0] || "").trim() === codigo) || [];
+        const importeIngreso = Number(String(fila[3] ?? "").replace(",", ".")) || 0;
+        let leToca = null;
+        if (esCuota) {
+          const m = (est.miembros || []).find((x) => normalizar(x.nombre) === normalizar(miembro));
+          if (m) leToca = Number(m.debe) || 0;
+        } else {
+          const b = (est.botes || []).find((x) => x.id === destino);
+          const d = b && (b.miembros_detalle || []).find((x) => normalizar(x.nombre) === normalizar(miembro));
+          if (d) leToca = Number(d.debe) || 0;
+        }
+        if (leToca !== null && Math.abs(importeIngreso - leToca) > 0.005) {
+          const dif = Math.round((importeIngreso - leToca) * 100) / 100;
+          nota = Math.abs(dif) <= 1
+            ? `encaja con margen: pagó ${importeIngreso.toFixed(2)} y le tocan ${leToca.toFixed(2)}, ${Math.abs(dif).toFixed(2)} a favor ${dif > 0 ? "del bote" : "suyo"}`
+            : `no cuadra: pagó ${importeIngreso.toFixed(2)} y le tocan ${leToca.toFixed(2)}, ${Math.abs(dif).toFixed(2)} de ${dif > 0 ? "más" : "menos"}`;
+        }
+      }
+    } catch (e) {
+      console.error("No he podido comparar el importe del reclamo:", e.message);
+    }
+
+    const nuevas = [...filasReclamos, [codigo, hoyIso(), miembro, destino, "recibido",
+      [esOtro ? `dice que es para: ${paraQue}` : "", nota].filter(Boolean).join(". ")]];
     await escribirFichero(
       "datos/reclamos.csv",
       escribirCsv(COLUMNAS_RECLAMOS, nuevas),
