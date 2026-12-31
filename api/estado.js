@@ -1,6 +1,9 @@
 import { leerFichero, respuesta } from "../lib/gh.js";
+import { estadoVivo } from "../lib/vivo.js";
 
 let ultimo = null;
+let cacheVivo = { cuerpo: null, ts: 0 };
+const VIVO_MS = 4000;
 
 export default async function handler(req, res) {
   if (req.method !== "GET" && req.method !== "HEAD") {
@@ -10,9 +13,26 @@ export default async function handler(req, res) {
     const fichero = await leerFichero("estado.json");
     if (!fichero) return respuesta(res, 404, { ok: false, error: "Todavía no hay estado generado." });
     ultimo = fichero.texto;
+
+    // Camino rápido: recalcular con los ficheros tal como están ahora mismo.
+    let cuerpo = fichero.texto;
+    if (!cacheVivo.cuerpo || Date.now() - cacheVivo.ts > VIVO_MS) {
+      let base = null;
+      try {
+        base = JSON.parse(fichero.texto);
+      } catch {}
+      const vivo = base ? await estadoVivo(base) : null;
+      if (vivo) {
+        cuerpo = JSON.stringify(vivo);
+        cacheVivo = { cuerpo, ts: Date.now() };
+      }
+    } else {
+      cuerpo = cacheVivo.cuerpo;
+    }
+
     res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.setHeader("Cache-Control", "public, s-maxage=15, stale-while-revalidate=45");
-    return res.status(200).send(fichero.texto);
+    res.setHeader("Cache-Control", "public, s-maxage=5, stale-while-revalidate=20");
+    return res.status(200).send(cuerpo);
   } catch (e) {
     console.error(e);
     if (ultimo) {
