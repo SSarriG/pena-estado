@@ -7,10 +7,10 @@
     "cobrado": 0,
     "pendiente": 490.0
   },
-  "saldo": 17.25,
+  "saldo": 18.25,
   "banco": {
     "fecha": "2026-12-31",
-    "saldo": 19.25,
+    "saldo": 20.25,
     "diferencia": -2.0
   },
   "miembros": [
@@ -85,18 +85,25 @@
   ],
   "sin_identificar": [
     {
-      "id": "2026-12-30-1.00",
+      "id": "2026-12-30-1.00-18.25",
       "fecha": "2026-12-30",
       "hora": "",
       "importe": 1.0,
-      "reclamar": "https://docs.google.com/forms/d/e/1FAIpQLSdaKyL_HHXRY8ISb61AQYgi9Ecn9lXPg_vYUF0zaKutIitaJQ/viewform?usp=pp_url&entry.575948265=2026-12-30-1.00"
+      "reclamar": "https://docs.google.com/forms/d/e/1FAIpQLSdaKyL_HHXRY8ISb61AQYgi9Ecn9lXPg_vYUF0zaKutIitaJQ/viewform?usp=pp_url&entry.575948265=2026-12-30-1.00-18.25"
     },
     {
-      "id": "2026-12-31-1.00",
+      "id": "2026-12-31-1.00-19.25",
       "fecha": "2026-12-31",
       "hora": "",
       "importe": 1.0,
-      "reclamar": "https://docs.google.com/forms/d/e/1FAIpQLSdaKyL_HHXRY8ISb61AQYgi9Ecn9lXPg_vYUF0zaKutIitaJQ/viewform?usp=pp_url&entry.575948265=2026-12-31-1.00"
+      "reclamar": "https://docs.google.com/forms/d/e/1FAIpQLSdaKyL_HHXRY8ISb61AQYgi9Ecn9lXPg_vYUF0zaKutIitaJQ/viewform?usp=pp_url&entry.575948265=2026-12-31-1.00-19.25"
+    },
+    {
+      "id": "2026-12-31-1.00-20.25",
+      "fecha": "2026-12-31",
+      "hora": "",
+      "importe": 1.0,
+      "reclamar": "https://docs.google.com/forms/d/e/1FAIpQLSdaKyL_HHXRY8ISb61AQYgi9Ecn9lXPg_vYUF0zaKutIitaJQ/viewform?usp=pp_url&entry.575948265=2026-12-31-1.00-20.25"
     }
   ],
   "botes": []
