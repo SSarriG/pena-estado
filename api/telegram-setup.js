@@ -19,7 +19,7 @@ export default async function handler(req, res) {
     const cfg = (await configTelegram()) || {};
 
     const activar = cuerpo.activar || req.query.activar;
-    if (activar === "1" || activar === true) {
+    if (String(activar) === "1" || activar === true) {
       const chatId = (cuerpo.chat || req.query.chat || cfg.chat_id || "").toString().trim();
       if (!chatId) return respuesta(res, 400, { ok: false, error: "Falta el chat." });
       const secreto = process.env.TELEGRAM_SECRET || "pena" + CLAVE.slice(0, 8);
