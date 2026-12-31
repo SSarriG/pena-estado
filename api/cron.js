@@ -31,6 +31,22 @@ async function recordatorios(d) {
       }
     }
 
+    // Quien ya no debe nada vuelve al nivel 1 de la bronca.
+    for (const clave of Object.keys(datos.enviado)) {
+      if (!clave.startsWith("nivel:")) continue;
+      const persona = clave.slice(6);
+      if (!Object.keys(deudas).some((n) => n.toLowerCase() === persona)) delete datos.enviado[clave];
+    }
+
+    // El tono sube con cada recordatorio sin pagar. Solo para miembros de la Peña; a los invitados, neutro.
+    const deLaPena = new Set((d.miembros || []).map((m) => m.nombre.toLowerCase()));
+    const bronca = (nivel, personas) => {
+      const euros = personas.join(" y ");
+      if (nivel >= 3) return `MOROSO DE MIERDA. ${euros}. Que pagues, cabronazo, que das vergüenza ajena.`;
+      if (nivel === 2) return `Paga ya, hijo de puta. Moroso. Siguen siendo ${euros}.`;
+      return `Paga, cabrón. Debes ${euros}.`;
+    };
+
     let enviados = 0;
     for (const [persona, cosas] of Object.entries(deudas)) {
       const prefs = preferenciasDe(datos, persona);
@@ -38,16 +54,26 @@ async function recordatorios(d) {
       const ultimo = datos.enviado[`recordatorio:${persona.toLowerCase()}`];
       const dias = prefs.recordatorio_dias;
       if (ultimo && (hoy - new Date(ultimo).getTime()) / 86400000 < dias) continue;
+
+      const esPena = deLaPena.has(persona.toLowerCase());
+      const nivel = esPena ? Math.min(3, (Number(datos.enviado[`nivel:${persona.toLowerCase()}`]) || 0) + 1) : 0;
+      const aviso = esPena
+        ? { titulo: nivel >= 3 ? "Último aviso" : "Te queda algo por pagar", cuerpo: bronca(nivel, cosas) }
+        : { titulo: "Te queda algo por pagar", cuerpo: `Te falta ${cosas.join(" y ")}.` };
+
       const r = await avisar("recordatorio", persona, {
-        titulo: "Te queda algo por pagar",
-        cuerpo: `Te falta ${cosas.join(" y ")}.`,
+        ...aviso,
         url: "/cuota",
         etiqueta: "recordatorio",
         tipo: "recordatorio",
         urgencia: "low",
       });
-      if (r.enviados) enviados++;
+      if (r.enviados) {
+        enviados++;
+        if (esPena) datos.enviado[`nivel:${persona.toLowerCase()}`] = nivel;
+      }
     }
+    if (enviados) await guardarPush(datos, "Push: recordatorios del día", sha).catch(() => {});
     return { enviados };
   } catch (e) {
     console.error("Recordatorios:", e.message);
