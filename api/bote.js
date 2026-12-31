@@ -102,6 +102,7 @@ async function cambiarBote(res, accion, cuerpo) {
   }
 
   if (accion === "repartir") {
+    if (estado === "a_pagar") return respuesta(res, 409, { ok: false, error: "Ese bote ya está repartido." });
     if (!(ficha.miembros || []).length) return respuesta(res, 400, { ok: false, error: "Falta apuntar quién entra." });
     if (!(ficha.gastos || []).length) return respuesta(res, 400, { ok: false, error: "Todavía no hay gastos que repartir." });
     const { detalle, fuera, total } = reparto(ficha, pagadoPor);
