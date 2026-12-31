@@ -141,11 +141,11 @@ export default async function handler(req, res) {
   const chatId = String((mensaje.chat && mensaje.chat.id) || "");
 
   // Primer arranque: si todavía no hay chat configurado, solo devuelvo el id para poder fijarlo.
-  if (chatsPermitidos().length === 0) {
+  if ((await chatsPermitidos()).length === 0) {
     await enviar(chatId, `Chat id: <code>${chatId}</code>. Todavía no está configurado: pásaselo a Sergio.`);
     return respuesta(res, 200, { ok: true });
   }
-  if (!chatPermitido(chatId)) return respuesta(res, 200, { ok: true });
+  if (!(await chatPermitido(chatId))) return respuesta(res, 200, { ok: true });
 
   try {
     if (mensaje.photo) {

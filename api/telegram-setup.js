@@ -1,0 +1,45 @@
+import { respuesta } from "../lib/gh.js";
+import { configTelegram, guardarConfigTelegram } from "../lib/telegram.js";
+
+const CLAVE = "k7q2mzp4vhnr8tsxw3jyd9be";
+const API = "https://api.telegram.org";
+
+export default async function handler(req, res) {
+  if ((req.query.clave || "") !== CLAVE) return respuesta(res, 401, { ok: false, error: "No" });
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) return respuesta(res, 500, { ok: false, error: "Falta TELEGRAM_BOT_TOKEN en el entorno." });
+
+  try {
+    const me = await (await fetch(`${API}/bot${token}/getMe`)).json();
+    const cfg = (await configTelegram()) || {};
+
+    if (req.query.activar === "1") {
+      const chatId = (req.query.chat || cfg.chat_id || "").toString().trim();
+      if (!chatId) return respuesta(res, 400, { ok: false, error: "Falta el chat." });
+      const secreto = process.env.TELEGRAM_SECRET || "pena" + CLAVE.slice(0, 8);
+      const url = `https://pena-estado.vercel.app/api/telegram`;
+      const r = await (await fetch(`${API}/bot${token}/setWebhook`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, secret_token: secreto, allowed_updates: ["message", "edited_message"] }),
+      })).json();
+      await guardarConfigTelegram({ ...cfg, chat_id: chatId, secreto, webhook: url, activado: new Date().toISOString() });
+      const info = await (await fetch(`${API}/bot${token}/getWebhookInfo`)).json();
+      return respuesta(res, 200, { ok: r.ok === true, telegram: r, webhook: info.result, chat_id: chatId });
+    }
+
+    const upd = await (await fetch(`${API}/bot${token}/getUpdates?limit=20`)).json();
+    const chats = [];
+    for (const u of upd.result || []) {
+      const m = u.message || u.edited_message || u.my_chat_member || u.channel_post;
+      const c = m && m.chat;
+      if (c && !chats.some((x) => String(x.id) === String(c.id))) {
+        chats.push({ id: c.id, tipo: c.type, titulo: c.title || [c.first_name, c.last_name].filter(Boolean).join(" ") });
+      }
+    }
+    return respuesta(res, 200, { ok: true, bot: me.result && me.result.username, chats, config: cfg });
+  } catch (e) {
+    console.error(e);
+    return respuesta(res, 500, { ok: false, error: String(e.message || e) });
+  }
+}

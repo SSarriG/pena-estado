@@ -6,7 +6,7 @@ export default async function handler(req, res) {
   if (req.method !== "GET" && req.method !== "HEAD") return respuesta(res, 405, { ok: false, error: "Solo GET" });
 
   let ruta = (req.query.ruta || "").toString().trim().replace(/^\/+|\/+$/g, "");
-  if (!ruta) ruta = "index";
+  if (!ruta || ruta === "index") ruta = "index.html";
   if (!ruta.endsWith(".html")) ruta += "/index.html";
   if (!PERMITIDAS.test(ruta)) return respuesta(res, 404, { ok: false, error: "Esa página no existe." });
 
