@@ -1,7 +1,7 @@
 import { analizarCsv, leerFichero, normalizar, resolverPersona, respuesta } from "../lib/gh.js";
 import { enviar, chatPermitido, chatsPermitidos, descargarFichero, hayToken, configTelegram, leerContexto, guardarContexto, borrarContexto } from "../lib/telegram.js";
 import { entender, hayModelo } from "../lib/entender.js";
-import { apuntarContexto, ultimosApuntes, contextoParaElModelo } from "../lib/contexto.js";
+import { apuntarContexto, contextoParaElModelo } from "../lib/contexto.js";
 
 const BASE = process.env.WEB_BASE || "https://pena-estado.vercel.app";
 
@@ -63,8 +63,6 @@ async function resumenCuota(d) {
     lineas.push(`Ingresos sin dueño: ${BASE}/ingresos`);
   }
   if (d.botes && d.botes.length) lineas.push(`Todos los botes: ${BASE}/botes`);
-  const apuntes = d.mes && d.mes.id ? await ultimosApuntes("cuota", d.mes.id, d.mes.id, 3) : [];
-  if (apuntes.length) lineas.push("", "<b>Apuntes del mes</b>", ...apuntes.map((a) => `· ${a}`));
   return lineas.join("\n");
 }
 
@@ -153,8 +151,6 @@ async function resumenBote(d, buscado) {
   if (sinDueno.length) {
     lineas.push(`Hay ${sinDueno.length === 1 ? "1 movimiento" : `${sinDueno.length} movimientos`} sin asignar (${eur(sinDueno.reduce((s, x) => s + x.importe, 0))}), puede que alguno sea suyo.`);
   }
-  const apuntes = await ultimosApuntes("bote", b.id, b.nombre, 3);
-  if (apuntes.length) lineas.push("", "<b>Apuntes</b>", ...apuntes.map((a) => `· ${a}`));
   lineas.push("", `Detalle: ${BASE}/bote/${b.id}`);
   return lineas.join("\n");
 }
@@ -391,12 +387,12 @@ export default async function handler(req, res) {
         : null;
       if (bote) {
         await apuntarContexto("bote", bote.id, bote.nombre, nota, quien);
-        await enviarA(chatId, `Apuntado en ${bote.nombre}: ${nota}`);
+        await enviarA(chatId, `Vale, lo tengo en cuenta para ${bote.nombre}.`);
       } else if (!buscado && d.mes && d.mes.id) {
         await apuntarContexto("cuota", d.mes.id, d.mes.id, nota, quien);
-        await enviarA(chatId, `Apuntado en la cuota de ${d.mes.etiqueta || d.mes.id}: ${nota}`);
+        await enviarA(chatId, `Vale, lo tengo en cuenta para la cuota de ${d.mes.etiqueta || d.mes.id}.`);
       } else {
-        await enviarA(chatId, "No sé de qué bote es el apunte. Dime cuál y lo apunto ahí.");
+        await enviarA(chatId, "Vale, pero no sé de qué bote me hablas. ¿Cuál es?");
       }
       return responder(res, 200, { ok: true });
     }
