@@ -303,10 +303,16 @@ export default async function handler(req, res) {
     const dudoso = / o los debe\?$/.test((pendiente && pendiente.pregunta) || "") || / o sí a que los debe\?$/.test((pendiente && pendiente.pregunta) || "");
     if (intencion && pendiente && /^(si+|sip|vale|ok|okey|dale|venga|claro|eso|eso es)[\s.,!]*$/.test(normalizar(texto))) intencion.accion = "confirmar";
     if (intencion && dudoso && /^no+[\s.,!]*$/.test(normalizar(texto))) intencion.accion = "cancelar";
+    // Si el modelo ya ha hecho esa pregunta sin rellenar el nombre o la cifra, se sacan de ella para recordarlos.
+    const suya = intencion && /^¿(.+?) ha pagado ([\d.,]+) ?€ o los debe\?$/.exec(intencion.pregunta || "");
+    if (suya && texto.includes(suya[2])) {
+      intencion.persona = intencion.persona || suya[1];
+      intencion.importe = intencion.importe ?? Number(suya[2].replace(",", "."));
+    }
     const importeDicho = intencion ? Number(intencion.importe) : NaN;
     // Con un nombre y una cifra pero sin decir qué ha pasado, no se apunta nada: se pregunta.
     if (
-      intencion && !pendiente && ["ninguna", "aviso_pago", "pago_en_mano"].includes(intencion.accion) && intencion.persona && importeDicho > 0 &&
+      intencion && (!pendiente || (dudoso && /\d/.test(texto))) && ["ninguna", "aviso_pago", "pago_en_mano"].includes(intencion.accion) && intencion.persona && importeDicho > 0 &&
       !/pag|dado|dio|mano|cobr|recib|efectivo|ingres|transfer|bizum|deb|pas[ao]|pus|solt|entreg/.test(normalizar(texto))
     ) {
       const cifra = Number.isInteger(importeDicho) ? String(importeDicho) : importeDicho.toFixed(2).replace(".", ",");
