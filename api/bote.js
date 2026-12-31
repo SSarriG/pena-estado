@@ -46,7 +46,8 @@ function reparto(meta, pagadoPor) {
     const para = g.para && g.para !== "todos" ? (Array.isArray(g.para) ? g.para : [g.para]).map(normalizar) : null;
     const part = para ? dentro.filter((m) => para.includes(normalizar(m))) : dentro;
     const suma = part.reduce((s, m) => s + peso(m), 0);
-    if (suma > 0) for (const m of part) toca[normalizar(m)] = r2(toca[normalizar(m)] + (importe * peso(m)) / suma);
+    // Sin redondear en cada gasto: se redondea al final, si no el reparto se desvía un céntimo por línea.
+    if (suma > 0) for (const m of part) toca[normalizar(m)] = toca[normalizar(m)] + (importe * peso(m)) / suma;
     const q = String(g.puesto_por || "").trim();
     if (q && normalizar(q) !== "cuenta") {
       if (puesto[normalizar(q)] !== undefined) puesto[normalizar(q)] = r2(puesto[normalizar(q)] + importe);
@@ -55,7 +56,7 @@ function reparto(meta, pagadoPor) {
   }
   const detalle = dentro.map((m) => {
     const k = normalizar(m);
-    const t = gastos.length ? toca[k] || 0 : r2(meta.aportacion || (meta.coste_total && dentro.length ? meta.coste_total / dentro.length : 0));
+    const t = gastos.length ? r2(toca[k] || 0) : r2(meta.aportacion || (meta.coste_total && dentro.length ? meta.coste_total / dentro.length : 0));
     return { nombre: m, toca: t, ha_puesto: puesto[k] || 0, pagado: pagadoPor[k] || 0, debe: r2(t - (puesto[k] || 0) - (pagadoPor[k] || 0)) };
   });
   return { dentro, detalle, fuera, total: r2(gastos.reduce((s, g) => s + r2(g.importe), 0)) };
