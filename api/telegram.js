@@ -1,5 +1,6 @@
 import { respuesta } from "../lib/gh.js";
 import { enviar, chatPermitido, chatsPermitidos, descargarFichero, hayToken } from "../lib/telegram.js";
+import { entender, hayModelo } from "../lib/entender.js";
 
 const BASE = process.env.WEB_BASE || "https://pena-estado.vercel.app";
 
@@ -190,6 +191,57 @@ export default async function handler(req, res) {
     if (crear) {
       const resto = texto.replace(/^\/?crear bote\s+/i, "");
       await enviar(chatId, await crearBote(chatId, resto));
+      return respuesta(res, 200, { ok: true });
+    }
+
+    // Sin comando reconocido: si hay modelo, que traduzca la frase a una de las acciones de siempre.
+    const intencion = hayModelo() ? await entender(texto) : null;
+    if (!intencion || intencion.accion === "ninguna") {
+      await enviar(
+        chatId,
+        intencion && intencion.pregunta
+          ? intencion.pregunta
+          : "No te he entendido. Escribe <b>ayuda</b> y te digo lo que sé hacer."
+      );
+      return respuesta(res, 200, { ok: true });
+    }
+
+    if (intencion.accion === "ayuda") {
+      await enviar(chatId, AYUDA);
+      return respuesta(res, 200, { ok: true });
+    }
+
+    if (intencion.accion === "estado" || intencion.accion === "estado_bote") {
+      const d = await leerEstado();
+      const buscado = (intencion.bote || "").toString().trim();
+      const texto = buscado ? resumenBote(d, buscado) || `No encuentro ningún bote que se llame «${buscado}».` : resumenCuota(d);
+      await enviar(chatId, texto);
+      return respuesta(res, 200, { ok: true });
+    }
+
+    if (intencion.accion === "aviso_pago") {
+      const persona = (intencion.persona || "").toString().trim();
+      if (!persona) {
+        await enviar(chatId, "¿Quién ha pagado? Escríbelo así: <b>he pagado y soy &lt;tu nombre&gt;</b>.");
+        return respuesta(res, 200, { ok: true });
+      }
+      const bote = (intencion.bote || "").toString().trim().toLowerCase().replace(/\s+/g, "-") || null;
+      await enviar(chatId, await apuntarAviso(chatId, persona, bote));
+      return respuesta(res, 200, { ok: true });
+    }
+
+    if (intencion.accion === "crear_bote") {
+      const nombre = (intencion.nombre_bote || "").toString().trim();
+      const miembros = Array.isArray(intencion.miembros) ? intencion.miembros : [];
+      const total = intencion.total === null || intencion.total === undefined ? "" : String(intencion.total);
+      if (!nombre || miembros.length < 2) {
+        await enviar(
+          chatId,
+          "Para crear el bote me falta algo. Escríbelo así: <b>crear bote nombre | total | uno, dos, tres</b>"
+        );
+        return respuesta(res, 200, { ok: true });
+      }
+      await enviar(chatId, await crearBote(chatId, `${nombre} | ${total} | ${miembros.join(", ")}`));
       return respuesta(res, 200, { ok: true });
     }
 
