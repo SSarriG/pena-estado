@@ -14,7 +14,7 @@ export default async function handler(req, res) {
     const fichero = await leerFichero(`web/${ruta}`);
     if (!fichero) return respuesta(res, 404, { ok: false, error: "Esa página todavía no está publicada." });
     res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
+    res.setHeader("Cache-Control", "public, s-maxage=15, stale-while-revalidate=45");
     return res.status(200).send(fichero.texto);
   } catch (e) {
     console.error(e);

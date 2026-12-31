@@ -11,7 +11,7 @@ export default async function handler(req, res) {
     if (!fichero) return respuesta(res, 404, { ok: false, error: "Todavía no hay estado generado." });
     ultimo = fichero.texto;
     res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
+    res.setHeader("Cache-Control", "public, s-maxage=15, stale-while-revalidate=45");
     return res.status(200).send(fichero.texto);
   } catch (e) {
     console.error(e);
