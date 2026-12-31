@@ -1,5 +1,5 @@
-import { respuesta } from "../lib/gh.js";
-import { enviar, chatPermitido, chatsPermitidos, descargarFichero, hayToken, configTelegram } from "../lib/telegram.js";
+import { analizarCsv, leerFichero, normalizar, respuesta } from "../lib/gh.js";
+import { enviar, chatPermitido, chatsPermitidos, descargarFichero, hayToken, configTelegram, leerContexto, guardarContexto, borrarContexto } from "../lib/telegram.js";
 import { entender, hayModelo } from "../lib/entender.js";
 
 const BASE = process.env.WEB_BASE || "https://pena-estado.vercel.app";
@@ -11,7 +11,8 @@ const AYUDA = [
   "· <b>estado &lt;bote&gt;</b> — el detalle de un bote.",
   "· <b>he pagado &lt;tu nombre&gt;</b> — avisas de que has pagado la cuota.",
   "· <b>he pagado &lt;tu nombre&gt; &lt;bote&gt;</b> — avisas de un bote.",
-  "· <b>crear bote &lt;nombre&gt; | &lt;total&gt; | &lt;uno, dos, tres&gt;</b> — deja el bote en borrador.",
+  "· <b>crear bote &lt;nombre&gt; | &lt;total&gt; | &lt;uno, dos, tres&gt;</b> — lo crea y sale en la página.",
+  "· <b>elimina el bote &lt;nombre&gt;</b> — te lo confirma antes de quitarlo.",
   "· Una <b>foto</b> con el nombre del bote en el pie — la guardo como recibo pendiente.",
   "",
   "Lo que dices que has pagado queda como <i>avisado</i>: se confirma cuando el ingreso llega al banco.",
@@ -72,10 +73,46 @@ function quienEs(d, nombre) {
   return porNombre.length === 1 ? porNombre[0] : null;
 }
 
-function respuestaDebe(d, nombre) {
+/** Pregunta algo y lo recuerda 15 minutos, para entender la respuesta aunque sea solo «sí» o «los debe». */
+async function preguntar(chatId, mensaje, pregunta, intencion = {}) {
+  await guardarContexto(chatId, {
+    pregunta,
+    intencion,
+    texto_original: (mensaje.text || "").slice(0, 200),
+    de: (mensaje.from && mensaje.from.id) || null,
+  }).catch((e) => console.error("No he podido guardar la pregunta:", e.message));
+  await enviar(chatId, pregunta);
+}
+
+/** Qué se pierde al eliminar un bote, con los datos del libro. */
+async function preguntaEliminar(b) {
+  const van = (b.miembros_detalle || []).length;
+  const f = await leerFichero("datos/marcas.csv");
+  const [cab = [], ...marcas] = f ? analizarCsv(f.texto) : [];
+  const avisan = new Set(
+    marcas
+      .filter((m) => normalizar(m[cab.indexOf("ambito")]) === b.id && normalizar(m[cab.indexOf("estado")]) === "sin_confirmar")
+      .map((m) => normalizar(m[cab.indexOf("persona")]))
+  ).size;
+  const gastos = (b.gastos || []).length;
+  const tiene = [
+    van ? `${van === 1 ? "va 1 persona" : `van ${van}`}` : "",
+    avisan ? `${avisan} ${avisan === 1 ? "dice que ha pagado" : "dicen que han pagado"}` : "",
+    gastos ? `hay ${gastos} ${gastos === 1 ? "gasto" : "gastos"} (${eur(b.coste_total)})` : "",
+  ].filter(Boolean);
+  const lista = tiene.length > 1 ? `${tiene.slice(0, -1).join(", ")} y ${tiene[tiene.length - 1]}` : tiene[0];
+  return `¿Elimino <b>${b.nombre}</b>?${lista ? ` Ojo, ${lista}.` : ""} Deja de salir en la página.`;
+}
+
+function respuestaDebe(d, nombre, quienHabla) {
   const m = quienEs(d, nombre);
   if (!m) return "No sé quién eres. Dime «cuánto debo, soy ...» con tu nombre.";
   const mes = d.mes || {};
+  const yo = quienEs(d, quienHabla);
+  if (quienHabla !== undefined && m !== yo) {
+    if (!m.debe || m.debe <= 0) return `Según el libro, ${m.nombre} no debe nada de ${mes.etiqueta || "la cuota"}.`;
+    return `Según el libro, ${m.nombre} debe <b>${eur(m.debe)}</b> de ${mes.etiqueta || "la cuota"}.\n\n${BASE}/cuota`;
+  }
   if (!m.debe || m.debe <= 0) return `No debes nada de ${mes.etiqueta || "la cuota"}.`;
   return `Debes <b>${eur(m.debe)}</b> de ${mes.etiqueta || "la cuota"} (tu parte es ${eur(m.cuota)}).\n\n${BASE}/cuota`;
 }
@@ -140,7 +177,7 @@ async function crearBote(chatId, texto) {
     body: JSON.stringify({ nombre, coste_total: total, miembros, persona: "Bot de la Peña" }),
   });
   const d = await r.json().catch(() => ({}));
-  if (r.ok) return `${d.mensaje}\n\nCuando esté publicado: ${BASE}/bote/${d.id}`;
+  if (r.ok) return `${d.mensaje}\n\nSe ve en un minuto: ${BASE}/bote/${d.id}`;
   return `No lo he podido crear: ${d.error || r.status}`;
 }
 
@@ -244,6 +281,7 @@ export default async function handler(req, res) {
     // Sin comando reconocido: si hay modelo, que traduzca la frase a una de las acciones de siempre.
     // Va con contexto: sin saber quién habla ni qué hay abierto, solo puede devolver preguntas.
     const ahora = hayModelo() ? await leerEstado().catch(() => ({})) : {};
+    const pendiente = hayModelo() ? await leerContexto(chatId) : null;
     const intencion = hayModelo()
       ? await entender(texto, {
           hoy: new Date().toLocaleDateString("es-ES", { timeZone: "Europe/Madrid", dateStyle: "full" }),
@@ -251,16 +289,60 @@ export default async function handler(req, res) {
           miembros: (ahora.miembros || []).map((m) => m.nombre),
           cuota: ahora.mes ? ahora.mes.etiqueta : null,
           botes_abiertos: (ahora.botes || []).filter((b) => !b.cerrado).map((b) => b.nombre),
+          ...(pendiente
+            ? { pregunta_pendiente: { pregunta: pendiente.pregunta, frase_original: pendiente.texto_original, intencion: pendiente.intencion } }
+            : {}),
         })
       : null;
+    const previa = (pendiente && pendiente.intencion) || {};
+    // La respuesta suele venir sin los datos: se completan con los de la pregunta, si habla de la misma persona.
+    if (intencion && pendiente && (!intencion.persona || normalizar(intencion.persona) === normalizar(previa.persona))) {
+      for (const c of ["persona", "importe", "bote"]) if (intencion[c] === null || intencion[c] === undefined) intencion[c] = previa[c] ?? null;
+    }
+    const importeDicho = intencion ? Number(intencion.importe) : NaN;
+    // Con un nombre y una cifra pero sin decir qué ha pasado, no se apunta nada: se pregunta.
+    if (
+      intencion && !pendiente && ["ninguna", "aviso_pago", "pago_en_mano"].includes(intencion.accion) && intencion.persona && importeDicho > 0 &&
+      !/pag|dado|dio|mano|cobr|recib|efectivo|ingres|transfer|bizum|deb|pas[ao]|pus|solt|entreg/.test(normalizar(texto))
+    ) {
+      const cifra = Number.isInteger(importeDicho) ? String(importeDicho) : importeDicho.toFixed(2).replace(".", ",");
+      await preguntar(chatId, mensaje, `¿${intencion.persona} ha pagado ${cifra} € o los debe?`, { persona: intencion.persona, importe: importeDicho, bote: intencion.bote || null });
+      return respuesta(res, 200, { ok: true });
+    }
+    if (pendiente && intencion && !["nada", "ninguna", "confirmar"].includes(intencion.accion)) await borrarContexto(chatId).catch(() => {});
+
+    if (intencion && intencion.accion === "cancelar") {
+      if (pendiente) await enviar(chatId, previa.accion === "eliminar_bote" ? "Vale, el bote se queda." : "Vale, no apunto nada.");
+      return respuesta(res, 200, { ok: true });
+    }
+
+    if (intencion && intencion.accion === "confirmar") {
+      if (!pendiente) return respuesta(res, 200, { ok: true });
+      if (previa.accion === "eliminar_bote" && previa.id) {
+        // Solo vale el sí de quien lo pidió: en un grupo, el «sí» de otro puede ir con otra cosa.
+        if (pendiente.de !== ((mensaje.from && mensaje.from.id) || null)) return respuesta(res, 200, { ok: true });
+        await borrarContexto(chatId).catch(() => {});
+        const r = await fetch(`${BASE}/api/bote`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ accion: "descartar", bote: previa.id, persona: (mensaje.from && mensaje.from.first_name) || "Telegram" }),
+        });
+        const dd = await r.json().catch(() => ({}));
+        await enviar(chatId, r.ok ? dd.mensaje : `No lo he eliminado: ${dd.error || r.status}`);
+        return respuesta(res, 200, { ok: true });
+      }
+      const dudoso = / o los debe\?$/.test(pendiente.pregunta || "");
+      await preguntar(chatId, mensaje, dudoso ? "¿Sí a que ha pagado, o sí a que los debe?" : pendiente.pregunta, previa);
+      return respuesta(res, 200, { ok: true });
+    }
+
     if (!intencion || intencion.accion === "ninguna") {
-      await enviar(
-        chatId,
-        // Las cifras salen del libro: si la pregunta trae una que la persona no ha escrito, no se enseña.
-        intencion && intencion.pregunta && (String(intencion.pregunta).match(/\d+/g) || []).every((n) => texto.includes(n))
-          ? intencion.pregunta
-          : "No te he entendido. Escribe <b>ayuda</b> y te digo lo que sé hacer."
-      );
+      // Las cifras salen del libro: si la pregunta trae una que la persona no ha escrito, no se enseña.
+      if (intencion && intencion.pregunta && (String(intencion.pregunta).match(/\d+/g) || []).every((n) => texto.includes(n))) {
+        await preguntar(chatId, mensaje, intencion.pregunta, { persona: intencion.persona || null, importe: intencion.importe ?? null, bote: intencion.bote || null });
+      } else {
+        await enviar(chatId, "No te he entendido. Escribe <b>ayuda</b> y te digo lo que sé hacer.");
+      }
       return respuesta(res, 200, { ok: true });
     }
 
@@ -282,7 +364,8 @@ export default async function handler(req, res) {
     if (intencion.accion === "cuanto_debo") {
       const d = await leerEstado();
       const quien = (intencion.persona || (mensaje.from && mensaje.from.first_name) || "").toString();
-      await enviar(chatId, respuestaDebe(d, quien));
+      const texto = respuestaDebe(d, quien, (mensaje.from && mensaje.from.first_name) || "");
+      await enviar(chatId, pendiente && previa.importe ? `Vale, no apunto ningún pago. ${texto}` : texto);
       return respuesta(res, 200, { ok: true });
     }
 
@@ -292,12 +375,36 @@ export default async function handler(req, res) {
       return respuesta(res, 200, { ok: true });
     }
 
+    if (intencion.accion === "eliminar_bote") {
+      const d = await leerEstado();
+      const abiertos = (d.botes || []).filter((b) => !b.cerrado);
+      if (!abiertos.length) {
+        await enviar(chatId, "Ahora mismo no hay ningún bote abierto.");
+        return respuesta(res, 200, { ok: true });
+      }
+      const buscado = normalizar(intencion.bote).replace(/^(el )?bote (de |del )?(la |el |los |las )?/, "");
+      const iguales = abiertos.filter((b) => b.id === buscado.replace(/[^a-z0-9]+/g, "-") || normalizar(b.nombre) === buscado);
+      const parecidos = buscado ? (iguales.length ? iguales : abiertos.filter((b) => normalizar(b.nombre).includes(buscado))) : abiertos;
+      if (parecidos.length !== 1) {
+        const lista = (parecidos.length ? parecidos : abiertos).map((b) => b.nombre).join(", ");
+        await preguntar(chatId, mensaje, `${parecidos.length ? "" : "No encuentro ese bote. "}¿Cuál elimino? ${lista}.`, { accion: "eliminar_bote" });
+        return respuesta(res, 200, { ok: true });
+      }
+      const b = parecidos[0];
+      if (b.recaudado > 0) {
+        await enviar(chatId, `En <b>${b.nombre}</b> ya han entrado ${eur(b.recaudado)}. No lo puedo eliminar: que lo mire el tesorero.\n\n${BASE}/bote/${b.id}`);
+        return respuesta(res, 200, { ok: true });
+      }
+      await preguntar(chatId, mensaje, await preguntaEliminar(b), { accion: "eliminar_bote", id: b.id, bote: b.nombre });
+      return respuesta(res, 200, { ok: true });
+    }
+
     if (intencion.accion === "quitar_persona") {
       const d = await leerEstado();
       const persona = (intencion.persona || "").toString().trim();
       const bote = (intencion.bote || "").toString().trim().toLowerCase().replace(/\s+/g, "-");
       if (!persona) {
-        await enviar(chatId, "¿A quién quito? Dime el nombre y de qué bote.");
+        await preguntar(chatId, mensaje, "¿A quién quito? Dime el nombre y de qué bote.", { bote: intencion.bote || null });
         return respuesta(res, 200, { ok: true });
       }
       const abiertos = (d.botes || []).filter((b) => !b.cerrado);
@@ -311,10 +418,7 @@ export default async function handler(req, res) {
           await enviar(chatId, "Ahora mismo no hay ningún bote abierto.");
           return respuesta(res, 200, { ok: true });
         } else {
-          await enviar(
-            chatId,
-            `¿De qué bote quito a ${persona}? ${abiertos.map((b) => b.nombre).join(", ")}.`
-          );
+          await preguntar(chatId, mensaje, `¿De qué bote quito a ${persona}? ${abiertos.map((b) => b.nombre).join(", ")}.`, { persona });
           return respuesta(res, 200, { ok: true });
         }
       }
@@ -341,12 +445,11 @@ export default async function handler(req, res) {
       const persona = (intencion.persona || "").toString().trim();
       const importe = intencion.importe === null || intencion.importe === undefined ? null : Number(intencion.importe);
       if (!persona || !Number.isFinite(importe) || importe <= 0) {
-        await guardarContexto(chatId, {
-          pregunta: "¿Quién te ha pagado y cuánto, en mano?",
-          intencion: { persona: persona || null, importe: Number.isFinite(importe) ? importe : null, bote: intencion.bote || null },
-          texto_original: texto.slice(0, 200),
-        }).catch(() => {});
-        await enviar(chatId, "¿Quién te ha pagado y cuánto, en mano?");
+        await preguntar(chatId, mensaje, "¿Quién te ha pagado y cuánto, en mano?", {
+          persona: persona || null,
+          importe: Number.isFinite(importe) && importe > 0 ? importe : null,
+          bote: intencion.bote || null,
+        });
         return respuesta(res, 200, { ok: true });
       }
       const bote = (intencion.bote || "").toString().trim().toLowerCase().replace(/\s+/g, "-") || null;
@@ -364,7 +467,7 @@ export default async function handler(req, res) {
     if (intencion.accion === "aviso_pago") {
       const persona = (intencion.persona || "").toString().trim();
       if (!persona) {
-        await enviar(chatId, "¿Quién ha pagado? Dime tu nombre.");
+        await preguntar(chatId, mensaje, "¿Quién ha pagado? Dime tu nombre.", { importe: intencion.importe ?? null, bote: intencion.bote || null });
         return respuesta(res, 200, { ok: true });
       }
       const bote = (intencion.bote || "").toString().trim().toLowerCase().replace(/\s+/g, "-") || null;
@@ -378,7 +481,7 @@ export default async function handler(req, res) {
       const miembros = Array.isArray(intencion.miembros) ? intencion.miembros : [];
       const total = intencion.total === null || intencion.total === undefined ? "" : String(intencion.total);
       if (!nombre) {
-        await enviar(chatId, "¿De qué es el bote? Dímelo y lo creo.");
+        await preguntar(chatId, mensaje, "¿De qué es el bote? Dímelo y lo creo.");
         return respuesta(res, 200, { ok: true });
       }
       await enviar(chatId, await crearBote(chatId, `${nombre} | ${total} | ${miembros.join(", ")}`));
