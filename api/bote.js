@@ -58,7 +58,7 @@ export default async function handler(req, res) {
     // Un bote nace abierto y se ve en la web desde el primer momento. Los gastos y la gente se añaden después.
     const ficha = {
       nombre,
-      estado: "borrador",
+      estado: "abierto",
       fecha: fecha || null,
       miembros,
       gastos: [],
@@ -77,7 +77,7 @@ export default async function handler(req, res) {
     return respuesta(res, 200, {
       ok: true,
       id,
-      mensaje: "Bote creado y guardado en borrador. No sale en la página hasta que se revise y se publique; añade quién entra y los gastos cuando los sepas.",
+      mensaje: "Bote creado y ya publicado en la página. Añade quién entra y los gastos cuando los sepas.",
     });
   } catch (e) {
     console.error(e);
