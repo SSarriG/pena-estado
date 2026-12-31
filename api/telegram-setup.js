@@ -42,7 +42,20 @@ export default async function handler(req, res) {
         chats.push({ id: c.id, tipo: c.type, titulo: c.title || [c.first_name, c.last_name].filter(Boolean).join(" ") });
       }
     }
-    return respuesta(res, 200, { ok: true, bot: me.result && me.result.username, chats, config: cfg });
+    const webhook = await (await fetch(`${API}/bot${token}/getWebhookInfo`)).json();
+    return respuesta(res, 200, {
+      ok: true,
+      bot: me.result && me.result.username,
+      getme_ok: me.ok,
+      getme_error: me.description || null,
+      updates_ok: upd.ok,
+      updates_error: upd.description || null,
+      n_updates: (upd.result || []).length,
+      webhook_url: (webhook.result && webhook.result.url) || "",
+      webhook_pending: (webhook.result && webhook.result.pending_update_count) || 0,
+      chats,
+      config: cfg,
+    });
   } catch (e) {
     console.error(e);
     return respuesta(res, 500, { ok: false, error: String(e.message || e) });
