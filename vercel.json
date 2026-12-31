@@ -1,6 +1,34 @@
 {
   "rewrites": [
     {
+      "source": "/icono-maskable-512.png",
+      "destination": "/api/pagina?ruta=app/icono-maskable-512.png"
+    },
+    {
+      "source": "/icono-512.png",
+      "destination": "/api/pagina?ruta=app/icono-512.png"
+    },
+    {
+      "source": "/icono-192.png",
+      "destination": "/api/pagina?ruta=app/icono-192.png"
+    },
+    {
+      "source": "/apple-touch-icon.png",
+      "destination": "/api/pagina?ruta=app/apple-touch-icon.png"
+    },
+    {
+      "source": "/sin-red.html",
+      "destination": "/api/pagina?ruta=app/sin-red.html"
+    },
+    {
+      "source": "/manifest.webmanifest",
+      "destination": "/api/pagina?ruta=app/manifest.webmanifest"
+    },
+    {
+      "source": "/sw.js",
+      "destination": "/api/pagina?ruta=app/sw.js"
+    },
+    {
       "source": "/",
       "destination": "/api/pagina?ruta=index"
     },
