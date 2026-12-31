@@ -175,6 +175,20 @@ export default async function handler(req, res) {
   if (accion !== "crear" && !antes) return respuesta(res, 400, { ok: false, error: "Dime qué gasto es." });
   const HA_CAMBIADO = { ok: false, error: "Ese gasto ha cambiado mientras tanto. Recarga la página y mira cómo está." };
 
+  // Quién lo ha puesto: la cuenta, o alguien de la lista. Nunca un nombre raro ni una persona por defecto.
+  let quienPuso = null;
+  if (accion !== "quitar") {
+    if (!puesto || esCuenta(puesto)) quienPuso = "cuenta";
+    else {
+      const [configF0, fichaF0] = await Promise.all([leerFichero("config.json"), bote ? leerFichero(`botes/${bote}.json`) : Promise.resolve(null)]);
+      const lista0 = (configF0 ? JSON.parse(configF0.texto).miembros || [] : [])
+        .concat(fichaF0 ? JSON.parse(fichaF0.texto).miembros || [] : []);
+      quienPuso = resolverPersona(lista0, puesto);
+      if (!quienPuso) {
+        return respuesta(res, 400, { ok: false, error: "No sé quién lo ha puesto: elige un nombre de la lista o «La cuenta de la Peña»." });
+      }
+    }
+  }
   if (accion !== "quitar" && !que) return respuesta(res, 400, { ok: false, error: "¿Qué es el gasto? Escríbelo en una línea." });
   if (accion !== "quitar" && (importe === null || importe <= 0)) return respuesta(res, 400, { ok: false, error: "El importe no es un número válido." });
   if (!quien) return respuesta(res, 400, { ok: false, error: "Escribe tu nombre para saber quién lo apunta." });
@@ -199,7 +213,7 @@ export default async function handler(req, res) {
         que,
         importe,
         para: participantes,
-        puesto_por: esCuenta(puesto) || !puesto ? "cuenta" : resolverPersona(canonicos.concat(miembros), puesto) || puesto,
+        puesto_por: quienPuso,
         apuntado_por: resolverPersona(canonicos, quien) || quien,
         fecha: (cuerpo.fecha || hoyIso()).toString(),
         nota,
@@ -214,8 +228,9 @@ export default async function handler(req, res) {
       }
       ficha.historial = [...(ficha.historial || []), { fecha: hoyIso(), quien: gasto.apuntado_por, que: accion === "crear" ? "gasto" : `gasto ${accion === "quitar" ? "quitado" : "corregido"}`, detalle: antes ? `${antes.que}, ${Number(antes.importe).toFixed(2)}` : que }];
       await escribirFichero(`botes/${bote}.json`, JSON.stringify(ficha, null, 2) + "\n", `Gasto en ${ficha.nombre || bote}: ${accion === "crear" ? que : `${accion} ${antes.que}`}`, fichaF.sha);
-      if (accion === "quitar") return respuesta(res, 200, { ok: true, mensaje: `Quitado: ${antes.que}.` });
-      return respuesta(res, 200, { ok: true, mensaje: `Apuntado: ${que} (${importe.toFixed(2).replace(".", ",")} €).` });
+      console.log(`gasto en bote ${bote}: puesto_por recibido=${JSON.stringify(puesto)} guardado=${gasto.puesto_por}`);
+      if (accion === "quitar") return respuesta(res, 200, { ok: true, mensaje: `Quitado: ${antes.que}.`, puesto_por: gasto.puesto_por });
+      return respuesta(res, 200, { ok: true, mensaje: `Apuntado: ${que} (${importe.toFixed(2).replace(".", ",")} €).`, puesto_por: gasto.puesto_por });
     }
 
     // Gasto de la Peña, fuera de los botes.
@@ -241,7 +256,7 @@ export default async function handler(req, res) {
       fecha: (cuerpo.fecha || hoyIso()).toString(),
       concepto: que,
       importe: importe.toFixed(2),
-      pagado_por: esCuenta(puesto) || !puesto ? "cuenta" : resolverPersona(canonicos, puesto) || puesto,
+      pagado_por: quienPuso,
       nota: nota || `apuntado por ${resolverPersona(canonicos, quien) || quien}`,
     };
     const nuevo = cabecera
@@ -250,7 +265,8 @@ export default async function handler(req, res) {
       .join(",");
     const texto = [...filas, nuevo].join("\n") + "\n";
     await escribirFichero("datos/gastos.csv", texto, `Gasto de la Peña: ${que} (${quien})`, gastosF ? gastosF.sha : undefined);
-    return respuesta(res, 200, { ok: true, mensaje: `Apuntado el gasto: ${que}.` });
+    console.log(`gasto de la Peña: puesto_por recibido=${JSON.stringify(puesto)} guardado=${valores.pagado_por}`);
+    return respuesta(res, 200, { ok: true, mensaje: `Apuntado el gasto: ${que}.`, puesto_por: valores.pagado_por });
   } catch (e) {
     console.error(e);
     return respuesta(res, 500, { ok: false, error: "No he podido apuntar el gasto. Inténtalo en un rato." });
