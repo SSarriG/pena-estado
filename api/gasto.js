@@ -1,6 +1,4 @@
-import { leerFichero, escribirFichero, respuesta, hoyIso, resolverPersona } from "../lib/gh.js";
-
-const CABECERA_GASTOS = ["id", "fecha", "concepto", "importe", "pagado_por", "apuntado_por", "estado", "nota"];
+import { leerFichero, escribirFichero, analizarCsv, escribirCsv, respuesta, hoyIso, resolverPersona } from "../lib/gh.js";
 
 async function leerCuerpo(req) {
   const trozos = [];
@@ -31,8 +29,15 @@ export default async function handler(req, res) {
   const para = cuerpo.para;
   const nota = (cuerpo.nota || "").toString().trim().slice(0, 200);
 
-  if (!que) return respuesta(res, 400, { ok: false, error: "¿Qué es el gasto? Escríbelo en una línea." });
-  if (importe === null || importe <= 0) return respuesta(res, 400, { ok: false, error: "El importe no es un número válido." });
+  // Un gasto no lleva id: para corregir o quitar se manda como estaba, y si ya no está así no se toca nada.
+  const accion = (cuerpo.accion || "crear").toString().trim().toLowerCase();
+  const antes = cuerpo.antes && typeof cuerpo.antes === "object" ? cuerpo.antes : null;
+  if (!["crear", "corregir", "quitar"].includes(accion)) return respuesta(res, 400, { ok: false, error: "No sé hacer eso con un gasto." });
+  if (accion !== "crear" && !antes) return respuesta(res, 400, { ok: false, error: "Dime qué gasto es." });
+  const HA_CAMBIADO = { ok: false, error: "Ese gasto ha cambiado mientras tanto. Recarga la página y mira cómo está." };
+
+  if (accion !== "quitar" && !que) return respuesta(res, 400, { ok: false, error: "¿Qué es el gasto? Escríbelo en una línea." });
+  if (accion !== "quitar" && (importe === null || importe <= 0)) return respuesta(res, 400, { ok: false, error: "El importe no es un número válido." });
   if (!quien) return respuesta(res, 400, { ok: false, error: "Escribe tu nombre para saber quién lo apunta." });
 
   try {
@@ -60,14 +65,36 @@ export default async function handler(req, res) {
         fecha: (cuerpo.fecha || hoyIso()).toString(),
         nota,
       };
-      ficha.gastos = [...(ficha.gastos || []), gasto];
-      ficha.historial = [...(ficha.historial || []), { fecha: hoyIso(), quien: gasto.apuntado_por, que: "gasto", detalle: que }];
-      await escribirFichero(`botes/${bote}.json`, JSON.stringify(ficha, null, 2) + "\n", `Gasto en ${ficha.nombre || bote}: ${que}`, fichaF.sha);
+      if (accion === "crear") {
+        ficha.gastos = [...(ficha.gastos || []), gasto];
+      } else {
+        const viejo = (ficha.gastos || [])[Number(antes.orden)];
+        if (!viejo || viejo.que !== antes.que || Math.abs(Number(viejo.importe) - Number(antes.importe)) > 0.005) return respuesta(res, 409, HA_CAMBIADO);
+        if (accion === "quitar") ficha.gastos.splice(Number(antes.orden), 1);
+        else ficha.gastos[Number(antes.orden)] = { ...viejo, que, importe, para: participantes, puesto_por: gasto.puesto_por };
+      }
+      ficha.historial = [...(ficha.historial || []), { fecha: hoyIso(), quien: gasto.apuntado_por, que: accion === "crear" ? "gasto" : `gasto ${accion === "quitar" ? "quitado" : "corregido"}`, detalle: antes ? `${antes.que}, ${Number(antes.importe).toFixed(2)}` : que }];
+      await escribirFichero(`botes/${bote}.json`, JSON.stringify(ficha, null, 2) + "\n", `Gasto en ${ficha.nombre || bote}: ${accion === "crear" ? que : `${accion} ${antes.que}`}`, fichaF.sha);
+      if (accion === "quitar") return respuesta(res, 200, { ok: true, mensaje: `Quitado: ${antes.que}.` });
       return respuesta(res, 200, { ok: true, mensaje: `Apuntado: ${que} (${importe.toFixed(2).replace(".", ",")} €).` });
     }
 
     // Gasto de la Peña, fuera de los botes.
     const gastosF = await leerFichero("datos/gastos.csv");
+    if (accion !== "crear") {
+      const tabla = gastosF ? analizarCsv(gastosF.texto) : [];
+      const col = (c) => (tabla[0] || []).indexOf(c);
+      const cual = tabla.findIndex((f, i) => i && f[col("fecha")] === antes.fecha && f[col("concepto")] === antes.que
+        && Math.abs(numero(f[col("importe")]) - Number(antes.importe)) < 0.005 && (f[col("pagado_por")] || "") === (antes.puesto_por || ""));
+      if (cual < 1) return respuesta(res, 409, HA_CAMBIADO);
+      if (accion === "quitar") tabla.splice(cual, 1);
+      else {
+        tabla[cual][col("concepto")] = que;
+        tabla[cual][col("importe")] = importe.toFixed(2);
+      }
+      await escribirFichero("datos/gastos.csv", escribirCsv(tabla[0], tabla.slice(1)), `Gasto de la Peña, ${accion} ${antes.que} (${quien})`, gastosF.sha);
+      return respuesta(res, 200, { ok: true, mensaje: accion === "quitar" ? `Quitado: ${antes.que}.` : `Corregido: ${que}.` });
+    }
     const filas = gastosF ? gastosF.texto.trim().split("\n") : ["fecha,concepto,importe,pagado_por,nota"];
     // Se respeta la cabecera que ya existe para no romper el libro.
     const cabecera = filas[0].split(",").map((c) => c.trim());

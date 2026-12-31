@@ -46,6 +46,14 @@ export default async function handler(req, res) {
       miembros = accion === "quitar" ? antes.filter((m) => m !== canonico) : [...new Set([...antes, canonico])];
     }
     ficha.miembros = miembros;
+    // Cuánto paga cada uno: el motor entiende «doble» y «mitad». Quien sale del bote pierde el suyo.
+    const paga = {};
+    const pedida = cuerpo.paga && typeof cuerpo.paga === "object" ? cuerpo.paga : ficha.paga || {};
+    for (const [n, v] of Object.entries(pedida)) {
+      const m = resolverPersona(miembros, n);
+      if (m && (v === "doble" || v === "mitad")) paga[m] = v;
+    }
+    ficha.paga = paga;
     ficha.historial = [...(ficha.historial || []), { fecha: new Date().toISOString().slice(0, 10), quien, que: uno ? accion : "lista", detalle: uno || "" }];
 
     await escribirFichero(
