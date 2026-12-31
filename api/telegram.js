@@ -31,13 +31,16 @@ function resumenCuota(d) {
   const mes = d.mes || {};
   const miembros = d.miembros || [];
   const pagados = miembros.filter((m) => m.estado === "pagado").length;
-  const avisados = miembros.filter((m) => m.estado === "avisado" || m.estado === "avisado_vencido").length;
+  const avisados = miembros.filter((m) => m.estado === "avisado" || m.estado === "avisado_vencido");
   const lineas = [
     `<b>Cuota de ${mes.etiqueta || ""}</b>`,
     `Cobrado ${eur(mes.cobrado)} · pendiente ${eur(mes.pendiente)}`,
     `Han pagado ${pagados} de ${miembros.length}`,
   ];
-  if (avisados) lineas.push(`Avisados sin confirmar: ${avisados}`);
+  // Una marca no es un cobro: quien solo ha avisado sale aparte, nunca como pagado.
+  const deben = miembros.filter((m) => m.debe > 0 && !avisados.includes(m));
+  if ((pagados || avisados.length) && deben.length) lineas.push(`Faltan: ${deben.map((m) => `${m.nombre} ${eur(m.debe)}`).join(", ")}`);
+  if (avisados.length) lineas.push(`Dicen que han pagado, sin confirmar: ${avisados.map((m) => m.nombre).join(", ")}`);
   if (mes.avisos && mes.avisos.aviso === "fuerte") {
     lineas.push("⚠️ Hay avisos de hace más de " + (mes.avisos.dias_margen || 3) + " días sin ingreso.");
   }
@@ -85,7 +88,7 @@ async function apuntarAviso(chatId, persona, bote) {
   });
   const d = await r.json().catch(() => ({}));
   const enlace = bote ? `\n\nCómo va: ${BASE}/bote/${bote}` : `\n\nCómo va la cuota: ${BASE}/cuota`;
-  if (r.ok) return `Apuntado: <b>${d.estado === "avisado" ? "avisado" : "ok"}</b>. ${d.mensaje || ""}${enlace}`;
+  if (r.ok) return `Apuntado como aviso, sin confirmar. ${d.mensaje || ""}${enlace}`;
   return `No lo he podido apuntar: ${d.error || r.status}`;
 }
 
@@ -204,11 +207,22 @@ export default async function handler(req, res) {
     }
 
     // Sin comando reconocido: si hay modelo, que traduzca la frase a una de las acciones de siempre.
-    const intencion = hayModelo() ? await entender(texto) : null;
+    // Va con contexto: sin saber quién habla ni qué hay abierto, solo puede devolver preguntas.
+    const ahora = hayModelo() ? await leerEstado().catch(() => ({})) : {};
+    const intencion = hayModelo()
+      ? await entender(texto, {
+          hoy: new Date().toLocaleDateString("es-ES", { timeZone: "Europe/Madrid", dateStyle: "full" }),
+          quien_habla: (mensaje.from && mensaje.from.first_name) || null,
+          miembros: (ahora.miembros || []).map((m) => m.nombre),
+          cuota: ahora.mes ? ahora.mes.etiqueta : null,
+          botes_abiertos: (ahora.botes || []).filter((b) => !b.cerrado).map((b) => b.nombre),
+        })
+      : null;
     if (!intencion || intencion.accion === "ninguna") {
       await enviar(
         chatId,
-        intencion && intencion.pregunta
+        // Las cifras salen del libro: si la pregunta trae una que la persona no ha escrito, no se enseña.
+        intencion && intencion.pregunta && (String(intencion.pregunta).match(/\d+/g) || []).every((n) => texto.includes(n))
           ? intencion.pregunta
           : "No te he entendido. Escribe <b>ayuda</b> y te digo lo que sé hacer."
       );
