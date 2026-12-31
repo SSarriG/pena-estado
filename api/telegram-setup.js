@@ -1,6 +1,6 @@
 import { respuesta } from "../lib/gh.js";
 import { configTelegram, guardarConfigTelegram } from "../lib/telegram.js";
-import { entender, hayModelo } from "../lib/entender.js";
+import { entender, hayModelo, ultimoError } from "../lib/entender.js";
 
 const CLAVE = "k7q2mzp4vhnr8tsxw3jyd9be";
 const API = "https://api.telegram.org";
@@ -58,7 +58,7 @@ export default async function handler(req, res) {
       webhook_pending: (webhook.result && webhook.result.pending_update_count) || 0,
       chats,
       modelo_configurado: hayModelo(),
-      prueba: frase ? { frase, salida: prueba } : null,
+      prueba: frase ? { frase, salida: prueba, error: ultimoError } : null,
       config: cfg,
     });
   } catch (e) {
