@@ -58,6 +58,8 @@ export default async function handler(req, res) {
       webhook_pending: (webhook.result && webhook.result.pending_update_count) || 0,
       chats,
       modelo_configurado: hayModelo(),
+      clave_largo: (process.env.GROQ_API_KEY || "").length,
+      clave_forma: /^gsk_[A-Za-z0-9]{20,}$/.test(process.env.GROQ_API_KEY || ""),
       prueba: frase ? { frase, salida: prueba, error: ultimoError } : null,
       config: cfg,
     });
