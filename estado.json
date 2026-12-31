@@ -1,0 +1,104 @@
+{
+  "actualizado": "2026-12-31",
+  "moneda": "EUR",
+  "mes": {
+    "id": "2027-01",
+    "etiqueta": "enero 2027",
+    "cobrado": 0,
+    "pendiente": 490.0
+  },
+  "saldo": 17.25,
+  "banco": {
+    "fecha": "2026-12-31",
+    "saldo": 19.25,
+    "diferencia": -2.0
+  },
+  "miembros": [
+    {
+      "nombre": "Alba A.",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Ana",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Borja A.",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Clemente",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Duaso",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Eslam",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Jorge",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Hector L.",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Mini S.",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Pablete",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Rocy",
+      "cuota": 10.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Rosa",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Ruben",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Samu",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Tolo",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Tris",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    },
+    {
+      "nombre": "Sergio S.",
+      "cuota": 30.0,
+      "estado": "pendiente"
+    }
+  ],
+  "botes": []
+}

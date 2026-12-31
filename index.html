@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Tesorería de la Peña</title>
+<style>
+  :root { color-scheme: light dark; --fondo:#f6f5f2; --texto:#1b1b1b; --suave:#6b6b6b; --linea:#e2e0da; --ok:#2f7d4f; --no:#b4453a; --tarjeta:#fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fondo:#15161a; --texto:#eceef2; --suave:#9aa0aa; --linea:#2a2d34; --ok:#5cc98a; --no:#e2766a; --tarjeta:#1d1f25; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--fondo); color:var(--texto); font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:28px 18px 64px; }
+  h1 { font-size:22px; margin:0 0 4px; letter-spacing:-.01em; }
+  .sub { color:var(--suave); font-size:13px; margin:0 0 24px; }
+  .saldo { background:var(--tarjeta); border:1px solid var(--linea); border-radius:14px; padding:18px 20px; margin-bottom:18px; }
+  .saldo .et { font-size:13px; color:var(--suave); text-transform:uppercase; letter-spacing:.06em; }
+  .saldo .cifra { font-size:40px; font-weight:650; letter-spacing:-.02em; margin-top:2px; }
+  .saldo .nota { font-size:13px; color:var(--suave); margin-top:6px; }
+  section { background:var(--tarjeta); border:1px solid var(--linea); border-radius:14px; padding:18px 20px; margin-bottom:18px; }
+  h2 { font-size:15px; margin:0 0 12px; text-transform:uppercase; letter-spacing:.06em; color:var(--suave); font-weight:600; }
+  .mes { display:flex; gap:18px; flex-wrap:wrap; margin-bottom:14px; }
+  .mes div { font-size:14px; color:var(--suave); }
+  .mes strong { display:block; font-size:19px; color:var(--texto); font-weight:600; }
+  .personas { display:flex; flex-wrap:wrap; gap:8px; margin:0; padding:0; list-style:none; }
+  .personas li { font-size:14px; padding:5px 10px; border-radius:999px; border:1px solid var(--linea); display:flex; gap:6px; align-items:center; }
+  .personas li.pagado { border-color:var(--ok); color:var(--ok); }
+  .personas li.pendiente { color:var(--suave); }
+  .bote { border-top:1px solid var(--linea); padding-top:14px; margin-top:14px; }
+  .bote:first-of-type { border-top:0; padding-top:0; margin-top:0; }
+  .bote .cab { display:flex; justify-content:space-between; gap:12px; align-items:baseline; }
+  .bote .nombre { font-weight:600; }
+  .bote .cifras { font-size:14px; color:var(--suave); white-space:nowrap; }
+  .barra { height:8px; background:var(--linea); border-radius:99px; overflow:hidden; margin:10px 0 8px; }
+  .barra span { display:block; height:100%; background:var(--ok); border-radius:99px; }
+  .bote .faltan { font-size:14px; color:var(--suave); margin:0; }
+  .cerrado { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--suave); border:1px solid var(--linea); border-radius:999px; padding:2px 8px; }
+  footer { font-size:12px; color:var(--suave); text-align:center; line-height:1.6; }
+  .error { color:var(--no); font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tesorería de la Peña</h1>
+  <p class="sub" id="actualizado">Cargando…</p>
+
+  <div class="saldo">
+    <div class="et">Saldo de la cuenta</div>
+    <div class="cifra" id="saldo">—</div>
+    <div class="nota" id="banco"></div>
+  </div>
+
+  <section>
+    <h2 id="titulo-mes">Cuota del mes</h2>
+    <div class="mes">
+      <div>Cobrado<strong id="cobrado">—</strong></div>
+      <div>Pendiente<strong id="pendiente">—</strong></div>
+      <div>Han pagado<strong id="cuantos">—</strong></div>
+    </div>
+    <ul class="personas" id="personas"></ul>
+  </section>
+
+  <section id="seccion-botes" hidden>
+    <h2>Botes de eventos</h2>
+    <div id="botes"></div>
+  </section>
+
+  <footer>
+    Página pública: cualquiera con el enlace puede verla.<br>
+    Solo se muestra quién ha pagado y el saldo, nunca importes por persona.<br>
+    Se actualiza sola cuando se apunta un movimiento.
+  </footer>
+</main>
+<script>
+const eur = n => new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(n ?? 0);
+
+fetch('estado.json', { cache: 'no-store' })
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(pintar)
+  .catch(e => { document.getElementById('actualizado').innerHTML = '<span class="error">No se ha podido cargar el estado (' + e.message + ').</span>'; });
+
+function pintar(d) {
+  const fecha = new Date(d.actualizado + 'T12:00:00');
+  document.getElementById('actualizado').textContent =
+    'Actualizado el ' + fecha.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+
+  document.getElementById('saldo').textContent = eur(d.saldo);
+  document.getElementById('banco').textContent = d.banco
+    ? 'El banco da ' + eur(d.banco.saldo) + ' a ' + d.banco.fecha.split('-').reverse().join('/') +
+      (Math.abs(d.banco.diferencia) >= 0.005 ? ' · hay ' + eur(Math.abs(d.banco.diferencia)) + ' sin cuadrar' : ' · cuadra')
+    : '';
+
+  const mes = d.mes || {};
+  document.getElementById('titulo-mes').textContent = 'Cuota de ' + (mes.etiqueta || '');
+  document.getElementById('cobrado').textContent = eur(mes.cobrado);
+  document.getElementById('pendiente').textContent = mes.pendiente == null ? '—' : eur(mes.pendiente);
+
+  const gente = d.miembros || [];
+  const pagados = gente.filter(p => p.estado === 'pagado').length;
+  document.getElementById('cuantos').textContent = pagados + ' de ' + gente.length;
+
+  const lista = document.getElementById('personas');
+  lista.innerHTML = '';
+  gente.forEach(p => {
+    const li = document.createElement('li');
+    li.className = p.estado === 'pagado' ? 'pagado' : 'pendiente';
+    li.textContent = (p.estado === 'pagado' ? '✓ ' : '· ') + p.nombre;
+    lista.appendChild(li);
+  });
+
+  const botes = d.botes || [];
+  if (botes.length) {
+    document.getElementById('seccion-botes').hidden = false;
+    const caja = document.getElementById('botes');
+    caja.innerHTML = '';
+    botes.forEach(b => {
+      const div = document.createElement('div');
+      div.className = 'bote';
+      const pct = b.objetivo ? Math.min(100, Math.round((b.recaudado / b.objetivo) * 100)) : 0;
+      div.innerHTML =
+        '<div class="cab"><span class="nombre">' + esc(b.nombre) + '</span>' +
+        '<span class="cifras">' + eur(b.recaudado) + (b.objetivo ? ' de ' + eur(b.objetivo) : '') +
+        (b.cerrado ? ' <span class="cerrado">cerrado</span>' : '') + '</span></div>' +
+        (b.objetivo ? '<div class="barra"><span style="width:' + pct + '%"></span></div>' : '') +
+        '<p class="faltan">' + (b.faltan && b.faltan.length
+          ? 'Faltan ' + b.faltan.length + ': ' + b.faltan.map(esc).join(', ')
+          : 'Están todos') + '</p>';
+      caja.appendChild(div);
+    });
+  }
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+</script>
+</body>
+</html>
