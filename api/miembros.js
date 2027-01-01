@@ -1,5 +1,6 @@
 import { leerFichero, escribirFichero, normalizar, respuesta, resolverPersona, cargarAlias } from "../lib/gh.js";
 import { configTelegram } from "../lib/telegram.js";
+import { transcribirBuffer } from "../lib/audio.js";
 import { revisarCifrado, clavePublica, suscribir, darDeBaja, guardarPreferencias, leerPush, preferenciasDe, dispositivosDe, avisar, enviarA, guardarPush } from "../lib/push.js";
 
 async function leerCuerpo(req) {
@@ -10,6 +11,29 @@ async function leerCuerpo(req) {
   } catch {
     return null;
   }
+}
+
+/** Un wav pequeño (un pitido de un segundo) para comprobar que el modelo de audio responde. */
+function pitido() {
+  const hz = 8000, segundos = 1, muestras = hz * segundos;
+  const datos = Buffer.alloc(44 + muestras * 2);
+  datos.write("RIFF", 0);
+  datos.writeUInt32LE(36 + muestras * 2, 4);
+  datos.write("WAVEfmt ", 8);
+  datos.writeUInt32LE(16, 16);
+  datos.writeUInt16LE(1, 20);
+  datos.writeUInt16LE(1, 22);
+  datos.writeUInt32LE(hz, 24);
+  datos.writeUInt32LE(hz * 2, 28);
+  datos.writeUInt16LE(2, 32);
+  datos.writeUInt16LE(16, 34);
+  datos.write("data", 36);
+  datos.writeUInt32LE(muestras * 2, 40);
+  for (let i = 0; i < muestras; i++) {
+    const v = Math.round(Math.sin((2 * Math.PI * 440 * i) / hz) * 8000);
+    datos.writeInt16LE(v, 44 + i * 2);
+  }
+  return datos;
 }
 
 export default async function handler(req, res) {
@@ -45,6 +69,16 @@ export default async function handler(req, res) {
       if (accion === "push_preferencias") {
         const prefs = await guardarPreferencias(persona, cuerpo.preferencias);
         return respuesta(res, 200, { ok: true, persona, preferencias: prefs });
+      }
+      if (accion === "audio_prueba") {
+        // Comprueba que el modelo de audio contesta, con un pitido de un segundo. No manda nada a nadie.
+        const cfgTg = (await configTelegram()) || {};
+        const secretoBueno = process.env.TELEGRAM_SECRET || cfgTg.secreto || "";
+        if (!secretoBueno || (cuerpo.secreto || "").toString() !== secretoBueno) {
+          return respuesta(res, 401, { ok: false, error: "No." });
+        }
+        const { texto, error } = await transcribirBuffer(pitido(), "audio/wav");
+        return respuesta(res, 200, error ? { ok: false, error } : { ok: true, texto });
       }
       if (accion === "push_prueba") {
         // Un aviso de prueba, solo a los dispositivos de esa persona. Texto fijo y neutro.

@@ -2,6 +2,7 @@ import { analizarCsv, leerFichero, normalizar, resolverPersona, respuesta, carga
 import { enviar, chatPermitido, chatsPermitidos, descargarFichero, hayToken, configTelegram, leerContexto, guardarContexto, borrarContexto } from "../lib/telegram.js";
 import { entender, hayModelo, ultimoError } from "../lib/entender.js";
 import { apuntarContexto, contextoParaElModelo } from "../lib/contexto.js";
+import { transcribirBuffer } from "../lib/audio.js";
 
 const BASE = process.env.WEB_BASE || "https://pena-estado.vercel.app";
 
@@ -189,33 +190,14 @@ async function crearBote(chatId, texto) {
   return `No lo he podido crear: ${d.error || r.status}`;
 }
 
-/** Un audio del grupo: se pasa a texto con el mismo Groq que ya entiende los mensajes escritos. */
+/** Un audio del grupo: se baja de Telegram y se pasa a texto con el mismo Groq de siempre. */
 async function transcribir(audio) {
-  const clave = process.env.GROQ_API_KEY || process.env.LLM_API_KEY;
-  if (!clave || !audio || !audio.file_id) return "";
+  if (!audio || !audio.file_id) return "";
   try {
     const { buffer } = await descargarFichero(audio.file_id);
-    if (!buffer || !buffer.length) return "";
-    if (buffer.length > 24 * 1024 * 1024) {
-      console.error("Audio demasiado grande:", buffer.length);
-      return "";
-    }
-    const forma = new FormData();
-    forma.append("file", new Blob([buffer], { type: audio.mime_type || "audio/ogg" }), "audio.ogg");
-    forma.append("model", process.env.GROQ_AUDIO_MODEL || "whisper-large-v3-turbo");
-    forma.append("language", "es");
-    forma.append("response_format", "json");
-    const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${clave}` },
-      body: forma,
-    });
-    if (!r.ok) {
-      console.error("Groq audio:", r.status, (await r.text()).slice(0, 200));
-      return "";
-    }
-    const d = await r.json();
-    return (d.text || "").trim();
+    const { texto, error } = await transcribirBuffer(buffer, audio.mime_type || "audio/ogg");
+    if (error) console.error("Audio:", error);
+    return texto || "";
   } catch (e) {
     console.error("Audio:", e.message);
     return "";
