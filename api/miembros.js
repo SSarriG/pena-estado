@@ -1,6 +1,6 @@
 import { leerFichero, escribirFichero, normalizar, respuesta, resolverPersona, cargarAlias } from "../lib/gh.js";
 import { configTelegram } from "../lib/telegram.js";
-import { clavePublica, suscribir, darDeBaja, guardarPreferencias, leerPush, preferenciasDe, dispositivosDe, avisar, enviarA, guardarPush } from "../lib/push.js";
+import { revisarCifrado, clavePublica, suscribir, darDeBaja, guardarPreferencias, leerPush, preferenciasDe, dispositivosDe, avisar, enviarA, guardarPush } from "../lib/push.js";
 
 async function leerCuerpo(req) {
   const trozos = [];
@@ -54,6 +54,10 @@ export default async function handler(req, res) {
         const dado = (cuerpo.secreto || "").toString();
         if (!secretoBueno || dado !== secretoBueno) {
           return respuesta(res, 401, { ok: false, error: "No." });
+        }
+        // Con solo_probar no se manda nada: se cifra y se descifra aquí, como haría el móvil.
+        if (cuerpo.solo_probar) {
+          return respuesta(res, 200, { ok: revisarCifrado() });
         }
         const { datos, sha } = await leerPush();
         const mios = dispositivosDe(datos, persona);
