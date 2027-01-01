@@ -1,4 +1,5 @@
 import { leerFichero, escribirFichero, normalizar, respuesta, resolverPersona, cargarAlias } from "../lib/gh.js";
+import { configTelegram } from "../lib/telegram.js";
 import { clavePublica, suscribir, darDeBaja, guardarPreferencias, leerPush, preferenciasDe, dispositivosDe, avisar, enviarA, guardarPush } from "../lib/push.js";
 
 async function leerCuerpo(req) {
@@ -47,6 +48,13 @@ export default async function handler(req, res) {
       }
       if (accion === "push_prueba") {
         // Un aviso de prueba, solo a los dispositivos de esa persona. Texto fijo y neutro.
+        // Cerrado con el mismo secreto que el webhook del bot: sin él, no manda nada.
+        const cfgTg = (await configTelegram()) || {};
+        const secretoBueno = process.env.TELEGRAM_SECRET || cfgTg.secreto || "";
+        const dado = (cuerpo.secreto || "").toString();
+        if (!secretoBueno || dado !== secretoBueno) {
+          return respuesta(res, 401, { ok: false, error: "No." });
+        }
         const { datos, sha } = await leerPush();
         const mios = dispositivosDe(datos, persona);
         if (!mios.length) return respuesta(res, 200, { ok: true, dispositivos: 0, enviados: 0, motivo: "sin dispositivo" });
