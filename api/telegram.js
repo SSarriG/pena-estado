@@ -14,6 +14,7 @@ const AYUDA = [
   "· <b>he pagado &lt;tu nombre&gt; &lt;bote&gt;</b> — avisas de un bote.",
   "· <b>crear bote &lt;nombre&gt; | &lt;total&gt; | &lt;uno, dos, tres&gt;</b> — lo crea y sale en la página.",
   "· <b>elimina el bote &lt;nombre&gt;</b> — te lo confirma antes de quitarlo.",
+  "· Un <b>audio</b> — lo escucho y hago lo mismo que si lo escribieras.",
   "· Una <b>foto</b> con el nombre del bote en el pie — la guardo como recibo pendiente.",
   "",
   "Lo que dices que has pagado queda como <i>avisado</i>: se confirma cuando el ingreso llega al banco.",
@@ -188,6 +189,39 @@ async function crearBote(chatId, texto) {
   return `No lo he podido crear: ${d.error || r.status}`;
 }
 
+/** Un audio del grupo: se pasa a texto con el mismo Groq que ya entiende los mensajes escritos. */
+async function transcribir(audio) {
+  const clave = process.env.GROQ_API_KEY || process.env.LLM_API_KEY;
+  if (!clave || !audio || !audio.file_id) return "";
+  try {
+    const { buffer } = await descargarFichero(audio.file_id);
+    if (!buffer || !buffer.length) return "";
+    if (buffer.length > 24 * 1024 * 1024) {
+      console.error("Audio demasiado grande:", buffer.length);
+      return "";
+    }
+    const forma = new FormData();
+    forma.append("file", new Blob([buffer], { type: audio.mime_type || "audio/ogg" }), "audio.ogg");
+    forma.append("model", process.env.GROQ_AUDIO_MODEL || "whisper-large-v3-turbo");
+    forma.append("language", "es");
+    forma.append("response_format", "json");
+    const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${clave}` },
+      body: forma,
+    });
+    if (!r.ok) {
+      console.error("Groq audio:", r.status, (await r.text()).slice(0, 200));
+      return "";
+    }
+    const d = await r.json();
+    return (d.text || "").trim();
+  } catch (e) {
+    console.error("Audio:", e.message);
+    return "";
+  }
+}
+
 async function recibirFoto(chatId, mensaje) {
   const pie = (mensaje.caption || "").trim();
   const fotos = mensaje.photo || [];
@@ -260,7 +294,16 @@ export default async function handler(req, res) {
       return responder(res, 200, { ok: true });
     }
 
-    const texto = (mensaje.text || "").trim();
+    let texto = (mensaje.text || "").trim();
+    // Un audio se pasa a texto y sigue el mismo camino que si lo hubiera escrito.
+    const audio = mensaje.voice || mensaje.audio || null;
+    if (!texto && audio) {
+      texto = await transcribir(audio);
+      if (!texto) {
+        await enviarA(chatId, "No he podido entender el audio. Prueba a repetirlo, o escríbelo.");
+        return responder(res, 200, { ok: true });
+      }
+    }
     if (!texto) return responder(res, 200, { ok: true });
     const limpio = texto.replace(/^\/([a-zA-Z]+)@[^\s]+/, "/$1");
     const minus = limpio.toLowerCase();
