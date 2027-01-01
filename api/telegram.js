@@ -85,6 +85,14 @@ function llanoBote(t) {
     .trim();
 }
 
+/** El id del bote que ha dicho, buscándolo entre los abiertos; si no está, lo que haya escrito tal cual. */
+function idBote(abiertos, texto) {
+  const escrito = (texto || "").toString().trim();
+  if (!escrito) return null;
+  const b = buscarBote(abiertos, escrito);
+  return b ? b.id : escrito.toLowerCase().replace(/\s+/g, "-");
+}
+
 /** El bote abierto al que se refiere: «cena de hoy», «el de la cena», «al de hoy». */
 function buscarBote(abiertos, texto) {
   const escrito = (texto || "").toString().trim();
@@ -601,7 +609,8 @@ export default async function handler(req, res) {
         }, enviarA);
         return responder(res, 200, { ok: true });
       }
-      const bote = (intencion.bote || "").toString().trim().toLowerCase().replace(/\s+/g, "-") || null;
+      const abiertosMano = ((await leerEstado().catch(() => ({}))).botes || []).filter((b) => !b.cerrado);
+      const bote = idBote(abiertosMano, intencion.bote);
       const quienRecibe = (mensaje.from && mensaje.from.first_name) || "Telegram";
       const r = await fetch(`${BASE}/api/mano`, {
         method: "POST",
@@ -628,7 +637,8 @@ export default async function handler(req, res) {
         await preguntar(chatId, mensaje, "¿Quién ha pagado? Dime tu nombre.", { importe: intencion.importe ?? null, bote: intencion.bote || null }, enviarA);
         return responder(res, 200, { ok: true });
       }
-      const bote = (intencion.bote || "").toString().trim().toLowerCase().replace(/\s+/g, "-") || null;
+      const abiertosAviso = ((await leerEstado().catch(() => ({}))).botes || []).filter((b) => !b.cerrado);
+      const bote = idBote(abiertosAviso, intencion.bote);
       const importe = intencion.importe === null || intencion.importe === undefined ? null : Number(intencion.importe);
       await enviarA(chatId, await apuntarAviso(chatId, persona, bote, Number.isFinite(importe) ? importe : null));
       return responder(res, 200, { ok: true });
