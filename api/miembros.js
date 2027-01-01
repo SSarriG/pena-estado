@@ -49,6 +49,17 @@ export default async function handler(req, res) {
   const accion = (cuerpo.accion || "").toString().trim().toLowerCase();
   const uno = (cuerpo.nombre || cuerpo.agregado || "").toString().trim();
 
+  // El modelo que entiende los audios del bot: se comprueba con un pitido, sin mandar nada a nadie.
+  if (accion === "audio_prueba") {
+    const cfgTg = (await configTelegram()) || {};
+    const secretoBueno = process.env.TELEGRAM_SECRET || cfgTg.secreto || "";
+    if (!secretoBueno || (cuerpo.secreto || "").toString() !== secretoBueno) {
+      return respuesta(res, 401, { ok: false, error: "No." });
+    }
+    const { texto, error } = await transcribirBuffer(pitido(), "audio/wav");
+    return respuesta(res, 200, error ? { ok: false, error } : { ok: true, texto });
+  }
+
   // Notificaciones push de la app: aquí mismo, para no pasar de las 12 funciones.
   if (accion.startsWith("push_")) {
     const persona = quien;
@@ -69,16 +80,6 @@ export default async function handler(req, res) {
       if (accion === "push_preferencias") {
         const prefs = await guardarPreferencias(persona, cuerpo.preferencias);
         return respuesta(res, 200, { ok: true, persona, preferencias: prefs });
-      }
-      if (accion === "audio_prueba") {
-        // Comprueba que el modelo de audio contesta, con un pitido de un segundo. No manda nada a nadie.
-        const cfgTg = (await configTelegram()) || {};
-        const secretoBueno = process.env.TELEGRAM_SECRET || cfgTg.secreto || "";
-        if (!secretoBueno || (cuerpo.secreto || "").toString() !== secretoBueno) {
-          return respuesta(res, 401, { ok: false, error: "No." });
-        }
-        const { texto, error } = await transcribirBuffer(pitido(), "audio/wav");
-        return respuesta(res, 200, error ? { ok: false, error } : { ok: true, texto });
       }
       if (accion === "push_prueba") {
         // Un aviso de prueba, solo a los dispositivos de esa persona. Texto fijo y neutro.
