@@ -1,5 +1,5 @@
 import { leerFichero, escribirFichero, normalizar, respuesta, resolverPersona, cargarAlias } from "../lib/gh.js";
-import { clavePublica, suscribir, darDeBaja, guardarPreferencias, leerPush, preferenciasDe, dispositivosDe, avisar } from "../lib/push.js";
+import { clavePublica, suscribir, darDeBaja, guardarPreferencias, leerPush, preferenciasDe, dispositivosDe, avisar, enviarA, guardarPush } from "../lib/push.js";
 
 async function leerCuerpo(req) {
   const trozos = [];
@@ -45,6 +45,41 @@ export default async function handler(req, res) {
         const prefs = await guardarPreferencias(persona, cuerpo.preferencias);
         return respuesta(res, 200, { ok: true, persona, preferencias: prefs });
       }
+      if (accion === "push_prueba") {
+        // Un aviso de prueba, solo a los dispositivos de esa persona. Texto fijo y neutro.
+        const { datos, sha } = await leerPush();
+        const mios = dispositivosDe(datos, persona);
+        if (!mios.length) return respuesta(res, 200, { ok: true, dispositivos: 0, enviados: 0, motivo: "sin dispositivo" });
+        const resultados = [];
+        const caducados = [];
+        for (const d of mios) {
+          let r = "error";
+          try {
+            r = await enviarA(d, {
+              titulo: "Prueba de avisos",
+              cuerpo: "Si ves esto, los avisos de la Peña ya funcionan en este móvil.",
+              url: "/",
+              etiqueta: "prueba",
+              tipo: "prueba",
+            });
+          } catch (e) {
+            r = `error: ${e.message}`;
+          }
+          resultados.push(r);
+          if (r === "caducado") caducados.push(d.endpoint);
+        }
+        if (caducados.length) {
+          datos.suscripciones = datos.suscripciones.filter((x) => !caducados.includes(x.endpoint));
+          await guardarPush(datos, `Push: quito un dispositivo caducado de ${persona}`, sha).catch(() => {});
+        }
+        return respuesta(res, 200, {
+          ok: true,
+          dispositivos: mios.length,
+          enviados: resultados.filter((r) => r === "ok").length,
+          resultados,
+        });
+      }
+
       if (accion === "push_estado") {
         const { datos } = await leerPush();
         const prefs = preferenciasDe(datos, persona);
