@@ -14,6 +14,7 @@ const AYUDA = [
   "· <b>he pagado &lt;tu nombre&gt;</b> — avisas de que has pagado la cuota.",
   "· <b>he pagado &lt;tu nombre&gt; &lt;bote&gt;</b> — avisas de un bote.",
   "· <b>crear bote &lt;nombre&gt; | &lt;total&gt; | &lt;uno, dos, tres&gt;</b> — lo crea y sale en la página.",
+  "· <b>añade a alguien a un bote</b> — «añade a María como invitada a la cena».",
   "· <b>elimina el bote &lt;nombre&gt;</b> — te lo confirma antes de quitarlo.",
   "· Un <b>audio</b> — lo escucho y hago lo mismo que si lo escribieras.",
   "· Una <b>foto</b> con el nombre del bote en el pie — la guardo como recibo pendiente.",
@@ -66,6 +67,33 @@ async function resumenCuota(d) {
   }
   if (d.botes && d.botes.length) lineas.push(`Todos los botes: ${BASE}/botes`);
   return lineas.join("\n");
+}
+
+/** El nombre de un bote como lo diría alguien: sin artículos, sin «bote» y sin acentos de más. */
+function llanoBote(t) {
+  return (t || "")
+    .toString()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\b(el|la|los|las|un|una|de|del|al|bote|botes)\b/g, " ")
+    .replace(/[^a-z0-9\s-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** El bote abierto al que se refiere: «cena de hoy», «el de la cena», «al de hoy». */
+function buscarBote(abiertos, texto) {
+  const escrito = (texto || "").toString().trim();
+  if (!escrito) return null;
+  const porId = abiertos.find((b) => (b.id || "").toLowerCase() === escrito.toLowerCase().replace(/\s+/g, "-"));
+  if (porId) return porId;
+  const q = llanoBote(escrito);
+  if (!q) return null;
+  return abiertos.find((b) => {
+    const n = llanoBote(b.nombre || b.id);
+    return n === q || n.includes(q) || q.includes(n);
+  }) || null;
 }
 
 /** El miembro del libro, se escriba como se escriba: «ruben» y «Rubén» son la misma persona. */
@@ -479,6 +507,46 @@ export default async function handler(req, res) {
       return responder(res, 200, { ok: true });
     }
 
+    if (intencion.accion === "anadir_persona") {
+      const d = await leerEstado();
+      const persona = (intencion.persona || "").toString().trim();
+      const abiertos = (d.botes || []).filter((b) => !b.cerrado);
+      if (!persona) {
+        await preguntar(chatId, mensaje, "¿A quién añado? Dime el nombre.", { accion: "anadir_persona", bote: intencion.bote || null }, enviarA);
+        return responder(res, 200, { ok: true });
+      }
+      let destino = buscarBote(abiertos, intencion.bote);
+      if (!destino) {
+        if (!abiertos.length) {
+          await enviarA(chatId, "Ahora mismo no hay ningún bote abierto.");
+          return responder(res, 200, { ok: true });
+        }
+        if (abiertos.length > 1) {
+          await preguntar(chatId, mensaje, `¿A qué bote añado a ${persona}? ${abiertos.map((b) => b.nombre).join(", ")}.`, { accion: "anadir_persona", persona }, enviarA);
+          return responder(res, 200, { ok: true });
+        }
+        destino = abiertos[0];
+      }
+      const r = await fetch(`${BASE}/api/miembros`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bote: destino.id, nombre: persona, accion: "anadir", persona: (mensaje.from && mensaje.from.first_name) || "Telegram" }),
+      });
+      const dd = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        await enviarA(chatId, `No he podido añadirla: ${dd.error || r.status}`);
+        return responder(res, 200, { ok: true });
+      }
+      const yaEstaba = (dd.mensaje || "").toLowerCase().includes("ya así");
+      const suyo = (destino.miembros_detalle || []).find((x) => normalizar(x.nombre) === normalizar(persona));
+      const toca = suyo && suyo.toca > 0 ? ` Le tocan <b>${eur(suyo.toca)}</b>.` : "";
+      const aviso = destino.fase === "a_pagar" ? " Ojo: el bote ya estaba repartido, así que cambia lo que paga cada uno." : "";
+      await enviarA(chatId, yaEstaba
+        ? `${persona} ya estaba en <b>${destino.nombre}</b>.\n\n${BASE}/bote/${destino.id}`
+        : `Apuntado: ${persona} va en <b>${destino.nombre}</b>.${toca}${aviso}\n\n${BASE}/bote/${destino.id}`);
+      return responder(res, 200, { ok: true });
+    }
+
     if (intencion.accion === "quitar_persona") {
       const d = await leerEstado();
       const persona = (intencion.persona || "").toString().trim();
@@ -488,9 +556,7 @@ export default async function handler(req, res) {
         return responder(res, 200, { ok: true });
       }
       const abiertos = (d.botes || []).filter((b) => !b.cerrado);
-      const elegido = bote
-        ? abiertos.find((b) => (b.id || "").toLowerCase() === bote || (b.nombre || "").toLowerCase().includes(bote.replace(/-/g, " ")))
-        : null;
+      const elegido = buscarBote(abiertos, bote);
       if (!elegido) {
         if (abiertos.length === 1) {
           // solo hay uno: no hace falta preguntar
