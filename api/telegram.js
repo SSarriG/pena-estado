@@ -69,6 +69,9 @@ async function resumenCuota(d) {
   return lineas.join("\n");
 }
 
+/** Frases que dicen de verdad que alguien ha pagado. Un importe suelto no lo dice. */
+const VERBO_PAGO = /\b(he pagado|ya pagu[eé]|pagu[eé]|pagado|pag[oó]|he ingresado|ingres[eé]|he transferido|transfer[ií]|he mandado|mand[eé]|he hecho la transferencia|te he dado|me ha dado|me han dado|me ha pagado|me han pagado|he soltado|he puesto|he adelantado|he abonado|abon[eé]|ha pagado|han pagado)\b/i;
+
 /** El nombre de un bote como lo diría alguien: sin artículos, sin «bote» y sin acentos de más. */
 function llanoBote(t) {
   return (t || "")
@@ -611,6 +614,15 @@ export default async function handler(req, res) {
     }
 
     if (intencion.accion === "aviso_pago") {
+      // Un importe con un comercio no es un aviso de pago. Sin una frase que lo diga, se pregunta.
+      if (!pendiente && !VERBO_PAGO.test(texto)) {
+        const cuanto = Number(intencion.importe);
+        const deQuien = (intencion.persona || "").toString().trim();
+        await preguntar(chatId, mensaje,
+          `Veo ${Number.isFinite(cuanto) && cuanto > 0 ? eur(cuanto) : "un importe"}${deQuien ? ` de ${deQuien}` : ""}, pero no sé qué es. ¿Es un pago de la Peña o un gasto tuyo?`,
+          { accion: "aviso_pago", persona: deQuien || null, importe: Number.isFinite(cuanto) ? cuanto : null, bote: intencion.bote || null }, enviarA);
+        return responder(res, 200, { ok: true });
+      }
       const persona = (intencion.persona || "").toString().trim();
       if (!persona) {
         await preguntar(chatId, mensaje, "¿Quién ha pagado? Dime tu nombre.", { importe: intencion.importe ?? null, bote: intencion.bote || null }, enviarA);
